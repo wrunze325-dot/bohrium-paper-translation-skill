@@ -93,7 +93,8 @@ ALIASES = {
     'translation': ['translation', 'translated_text', 'target_text', 'translation_text',
                     'translated', '译文', 'target'],
     'paragraphs': ['paragraphs', 'segments', 'units', 'passages'],
-    'glossary': ['glossary', 'terms', 'terminology', '术语', '术语表'],
+    'glossary': ['glossary', 'terms', 'terminology', 'term_table', 'terms_table',
+                 'glossary_table', 'terminology_table', '术语', '术语表'],
     'verification': ['verification', 'checks', 'quality', 'audit', '核验', 'self_check'],
     'evidence': ['evidence', 'sources', 'locators', 'anchors', '依据', '来源'],
     'uncertainties': ['uncertainties', 'limitations', 'notes', 'caveats', '不确定'],
@@ -108,7 +109,8 @@ ALIASES = {
     'text': ['text', 'markdown', 'document', 'full_text'],
     'status': ['status', 'run_status', 'case_status'],
     'language': ['language', 'languages', 'target_language'],
-    'answer': ['answer', 'answers', 'qa', 'questions', 'question_answers', '问答'],
+    'answer': ['answer', 'answers', 'qa', 'qa_report', 'qa_results', 'questions',
+               'question_answers', '问答'],
     'notes': ['human_review'],
     'keywords': ['keywords', 'key_terms', 'tags'],
     'translation_notes': ['translation_notes', 'changes', 'changelog', 'change_log'],
@@ -128,9 +130,11 @@ def resolve_field(name, content):
         if n == norm(key) or any(n == norm(a) for a in aliases):
             return key, content.get(key)
     ftoks = [tok for tok in n.split('_') if tok]
+    # singular tokens too, so "translated_paragraphs" matches the alias "paragraphs"
+    ftoks = list(dict.fromkeys(ftoks + [t[:-1] for t in ftoks if len(t) > 3 and t.endswith('s')]))
     for key, aliases in ALIASES.items():
         for alias in [norm(key)] + [norm(a) for a in aliases]:
-            if not alias or len(alias) < 4:
+            if not alias or len(alias) < 3:
                 continue
             atoks = [tok for tok in alias.split('_') if tok]
             # a whole-token match avoids mapping e.g. "protein_structure" onto "structure"
@@ -355,6 +359,14 @@ def main(argv=None):
     content['status'] = status
 
     fields, contract_notes = contract_fields(case)
+    if not fields:
+        # no contract declared: still publish the fields a reviewer needs, and say so
+        fields = [{'name': n, 'required': True, 'description': '', 'type': ''}
+                  for n in ('translation', 'bilingual_pairs', 'glossary', 'verification',
+                            'evidence', 'uncertainties')]
+        contract_notes = list(contract_notes) + [
+            'case.output_contract declared no fields; the six core fields are published '
+            'so the result stays reviewable']
     filled, unmapped = [], []
     for f in fields:
         key, val = resolve_field(f['name'], content)
