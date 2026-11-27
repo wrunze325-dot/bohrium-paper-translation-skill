@@ -1,0 +1,115 @@
+{
+ "schema": "paper-translate/selftest/v1",
+ "checks": 21,
+ "passed": 21,
+ "failed": 0,
+ "ok": true,
+ "results": [
+  {
+   "check": "extract runs on a text input",
+   "ok": true,
+   "detail": "rc=0, units=10"
+  },
+  {
+   "check": "glossary proposes terms",
+   "ok": true,
+   "detail": "rc=0, candidates=27"
+  },
+  {
+   "check": "clean translation verifies as PASS",
+   "ok": true,
+   "detail": "rc=0, ok=True, errors=0"
+  },
+  {
+   "check": "clean run keeps every number",
+   "ok": true,
+   "detail": "rate=1.0"
+  },
+  {
+   "check": "verifier rejects the defective translation",
+   "ok": true,
+   "detail": "rc=2, ok=False"
+  },
+  {
+   "check": "verifier flags xref_missing",
+   "ok": true,
+   "detail": "kinds=['empty_translation', 'number_missing', 'term_inconsistent', 'xref_missing']"
+  },
+  {
+   "check": "verifier flags number_missing",
+   "ok": true,
+   "detail": "kinds=['empty_translation', 'number_missing', 'term_inconsistent', 'xref_missing']"
+  },
+  {
+   "check": "verifier flags term_inconsistent",
+   "ok": true,
+   "detail": "kinds=['empty_translation', 'number_missing', 'term_inconsistent', 'xref_missing']"
+  },
+  {
+   "check": "verifier flags empty_translation",
+   "ok": true,
+   "detail": "kinds=['empty_translation', 'number_missing', 'term_inconsistent', 'xref_missing']"
+  },
+  {
+   "check": "verifier does not flag the clean parts as errors",
+   "ok": true,
+   "detail": "coverage=0.9"
+  },
+  {
+   "check": "assemble writes result.json",
+   "ok": true,
+   "detail": "rc=0, case_id=selftest-000"
+  },
+  {
+   "check": "result.json carries contract field bilingual_pairs",
+   "ok": true,
+   "detail": "type=list"
+  },
+  {
+   "check": "result.json carries contract field translation",
+   "ok": true,
+   "detail": "type=dict"
+  },
+  {
+   "check": "result.json carries contract field glossary",
+   "ok": true,
+   "detail": "type=list"
+  },
+  {
+   "check": "result.json carries contract field verification",
+   "ok": true,
+   "detail": "type=dict"
+  },
+  {
+   "check": "unanswerable contract field is reported, not invented",
+   "ok": true,
+   "detail": "unmapped=['protein_structure']"
+  },
+  {
+   "check": "partial status is honest when a contract field is unmapped",
+   "ok": true,
+   "detail": "case_status=partial"
+  },
+  {
+   "check": "artefact bilingual.md written",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "artefact glossary.csv written",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "artefact units.jsonl written",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "artefact result.md written",
+   "ok": true,
+   "detail": ""
+  }
+ ],
+ "work_dir": "E:\\比赛专用\\work\\selftest"
+}

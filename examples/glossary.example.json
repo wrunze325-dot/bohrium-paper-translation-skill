@@ -1,0 +1,31 @@
+{
+ "schema": "paper-translate/glossary/v1",
+ "target_language": "zh",
+ "terms": [
+  {
+   "en": "pipeline",
+   "zh": "流水线",
+   "locked": true
+  },
+  {
+   "en": "term",
+   "zh": "术语",
+   "locked": true
+  },
+  {
+   "en": "citation",
+   "zh": "引用",
+   "locked": true
+  },
+  {
+   "en": "number",
+   "zh": "数字",
+   "locked": true
+  },
+  {
+   "en": "binding affinity",
+   "zh": "结合亲和力",
+   "locked": true
+  }
+ ]
+}

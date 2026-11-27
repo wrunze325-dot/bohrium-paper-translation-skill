@@ -1,0 +1,9 @@
+{
+  "case_id": "example-001",
+  "language": "en",
+  "task": "Translate this note into Chinese with paragraph-level bilingual alignment and a locked term table.",
+  "output_contract": {
+    "fields": ["bilingual_pairs", "translation", "glossary", "verification"],
+    "required": ["bilingual_pairs", "translation"]
+  }
+}
