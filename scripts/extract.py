@@ -313,8 +313,23 @@ def merge_units(blocks, doc):
             prev = merged[-1]
             prev_pages = prev.get('pages') or [prev.get('page')]
             same_or_next = (b.get('page') or 1) in (prev_pages[-1], prev_pages[-1] + 1)
+            prev_words = len((prev.get('text') or '').split())
+            cur_txt = b.get('text') or ''
+            cur_words = len(cur_txt.split())
+            cur_low = cur_txt.lstrip()
+            # A continuation merge must look like one sentence split by layout, not a
+            # caption / footnote / table fragment glued onto a paragraph. Be conservative:
+            # splitting is recoverable by a reader, a wrong merge is not.
+            looks_continuation = (cur_low[:1].islower()
+                                  or (cur_low[:1] in ',;)' and cur_words >= 6)
+                                  or (prev.get('text') or '').rstrip().endswith(('-', '\u2010')))
+            not_marker = not re.match(r'(?i)(figure|fig\.|table|scheme|algorithm|http|www|doi|'
+                                      r'appendix|supplementary|\u00a9|\*|\u2020|\u2021)', cur_low)
+            within_budget = (prev_words + cur_words) <= 420
             if (prev['kind'] in ('body', 'abstract') and same_or_next
-                    and _ends_mergeable(prev['text']) and _starts_continuation(b.get('text'))):
+                    and prev_words >= 6 and cur_words >= 4 and within_budget
+                    and looks_continuation and not_marker
+                    and _ends_mergeable(prev['text'])):
                 prev['text'] = (prev['text'].rstrip() + ' ' + b['text'].strip()).strip()
                 pages = list(prev_pages)
                 if (b.get('page') or 1) not in pages:
@@ -347,10 +362,27 @@ def merge_units(blocks, doc):
         starts_low = _starts_continuation(u['text']) or u['text'].lstrip().startswith('*')
         is_frag = u['kind'] == 'body' and starts_low and u['word_count'] if False else (
             u['kind'] == 'body' and starts_low)
-        cand = u['kind'] == 'footnote' or is_frag
+        frag_marker = re.match(r'(?i)(figure|fig\.|table|scheme|algorithm)', u['text'].lstrip())
+        # a paragraph can be interrupted by an inline element (a figure caption
+        # between the two columns) and continue as a lower-case fragment; re-attach
+        # it to the last unfinished prose unit before treating it as a footnote
+        if is_frag and not frag_marker and clustered and len(u['text'].split()) >= 4:
+            last_prose = next((c for c in reversed(clustered)
+                               if c['kind'] in ('body', 'abstract')), None)
+            if (last_prose is not None and last_prose['page'] == u['page']
+                    and _ends_mergeable(last_prose['text'])
+                    and (len(last_prose['text'].split()) + len(u['text'].split())) <= 420):
+                last_prose['text'] = (last_prose['text'].rstrip() + ' ' + u['text'].lstrip()).strip()
+                last_prose['source_blocks'].extend(u['source_blocks'])
+                merge_notes.append({'unit_index': clustered.index(last_prose),
+                                    'reason': 'sentence continues past an inline element '
+                                              '(caption/figure) on the same page',
+                                    'pages': last_prose['pages']})
+                continue
+        cand = (u['kind'] == 'footnote' or is_frag) and not frag_marker
         if clustered and cand:
             prev = clustered[-1]
-            same_page = u['page'] in (prev['pages'][-1], prev['pages'][-1] + 1)
+            same_page = u['page'] == prev['pages'][-1]   # a footnote belongs to one page
             joinable = (prev['kind'] == 'footnote'
                         or (is_frag and _ends_mergeable(prev['text'])))
             if same_page and joinable:
