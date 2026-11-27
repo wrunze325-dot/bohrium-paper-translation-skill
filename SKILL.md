@@ -274,8 +274,9 @@ python3 "$SKILL_DIR/scripts/compare.py" --work "$WORK" \
   后端不同会影响 bbox 精度，结果里 `materials[].backend` 如实记录。
 - 可选：`tesseract`/`pytesseract`（仅扫描页 OCR）。安装：`pip install pymupdf pdfplumber`。
 - 不联网、不调用外部 API；翻译由调用本 Skill 的 Agent 完成，脚本只做抽取、抽取式统计与机械核验。
-- 资源规模：11 个 UTF-8 文本文件（脚本 8 + 资源 1 + 文档 2 类），单文件 < 120 KB，总计 < 400 KB，
-  无符号链接，符合 Skill 资源限制（≤50 文件 / 500KB / 2MB）。
+- 资源规模：26 个 UTF-8 文本文件（11 个脚本 + 1 个种子术语表 + 3 篇文档 + 7 个示例 + 自测报告 +
+  SKILL.md/README.md），单文件 ≤ 53 KB，总计约 280 KB，无二进制、无符号链接，
+  符合 Skill 资源限制（≤50 文件 / 500KB 每文件 / 2MB 总计）。
 
 ## 12. 限制（如实说明）
 
