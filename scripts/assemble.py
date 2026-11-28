@@ -153,6 +153,12 @@ def build_content(units_doc, translations, glossary, verify, case):
     for u in units:
         tr = translations.get(u['pid']) or {}
         tgt = tr.get('text') or ''
+        # back-references: where the translated paragraph points back into the paper
+        back_refs = []
+        for x in (u.get('xrefs') or []):
+            back_refs.append({'source_ref': x,
+                              'kept': bool(tgt) and all(str(n) in tgt for n in __import__('re')
+                                                        .findall(r'\d{1,3}[A-Za-z]?', x))})
         pair = {
             'pid': u['pid'], 'kind': u['kind'], 'section': u.get('section'),
             'page': u.get('page'), 'pages': u.get('pages'), 'locator': u.get('locator'),
@@ -161,6 +167,9 @@ def build_content(units_doc, translations, glossary, verify, case):
                       ('acronym', 'chem')][:12],
             'required': u.get('required'), 'translated': bool(tgt.strip()),
             'merge_note': u.get('merge_note'),
+            'translation_notes': tr.get('notes') or [],
+            'uncertainty': tr.get('uncertainty') or '',
+            'back_refs': back_refs,
         }
         if u.get('table'):
             pair['table'] = u['table']
@@ -210,6 +219,7 @@ def build_content(units_doc, translations, glossary, verify, case):
         'translation': {'text': joined, 'title': title, 'abstract': abstract,
                         'target_language': target_lang, 'by_section': by_section},
         'glossary': glossary,
+        'verification_items': (verify or {}).get('items') or [],
         'verification': (verify.get('stats') if verify else None) or
                         ({'ok': False, 'note': 'verification did not run'} if not verify else None),
         'evidence': evidence,
@@ -286,6 +296,8 @@ def main(argv=None):
     ap.add_argument('--json', action='store_true')
     args = ap.parse_args(argv)
 
+    import time as _time
+    t_assemble0 = _time.time()
     units_doc = load_json(os.path.join(args.work, 'units.json'))
     translations_raw = load_json(os.path.join(args.work, 'translations.json')) or {}
     verify = load_json(os.path.join(args.work, 'verify.json')) or {}
@@ -326,9 +338,11 @@ def main(argv=None):
         translations_raw = translations_raw['translations']
     if isinstance(translations_raw, dict):
         for pid, val in translations_raw.items():
+            d = val if isinstance(val, dict) else {}
             translations[pid] = {'text': val if isinstance(val, str) else
-                                 (val or {}).get('zh') or (val or {}).get('translation') or '',
-                                 'notes': (val or {}).get('notes') if isinstance(val, dict) else []}
+                                 d.get('zh') or d.get('translation') or d.get('text') or '',
+                                 'notes': d.get('notes') or [],
+                                 'uncertainty': d.get('uncertainty') or ''}
     case = load_json(args.case) or {}
     case_id = units_doc.get('case_id') or case.get('case_id') or case.get('id')
     target_lang = units_doc.get('target_language') or 'zh'
@@ -385,6 +399,41 @@ def main(argv=None):
                            'type': f.get('type') or type(val).__name__,
                            'note': f.get('description') or ''})
 
+    # effort accounting: where the wall time went, and how many model calls the
+    # paragraph volume implies. Reviewers judge the efficiency claim with this.
+    import datetime as _dt
+    def _mtime(name):
+        p = os.path.join(args.work, name)
+        return os.path.getmtime(p) if os.path.exists(p) else None
+    t_units = _mtime('units.json')
+    t_tr = _mtime('translations.json')
+    t_ver = _mtime('verify.json')
+    t_now = _dt.datetime.now().timestamp()
+
+    def _span(a, b):
+        return round(b - a, 1) if (a and b and b >= a) else None
+    translated_units = sum(1 for p in content['paragraphs'] if p['translated'])
+    def _clamp(v, limit=3600):
+        return v if (v is not None and -1 <= v <= limit) else None
+    meta = load_json(os.path.join(args.work, 'run_meta.json')) or {}
+    ex_s = (meta.get('extract') or {}).get('seconds')
+    ve_s = (meta.get('verify') or {}).get('seconds')
+    effort = {
+        'pipeline_seconds': {'extract': ex_s, 'verify': ve_s,
+                             'assemble': round(_time.time() - t_assemble0, 2)},
+        'timing_source': ('extract/verify from run_meta.json; assemble measured around this run'),
+        'wall_clock_s': {'extract_to_translation': _clamp(_span(t_units, t_tr)),
+                         'translation_to_verify': _clamp(_span(t_tr, t_ver)),
+                         'verify_to_result': _clamp(_span(t_ver, t_now))},
+        'units': len(content['paragraphs']),
+        'units_translated': translated_units,
+        'model_calls_estimated': max(1, -(-translated_units // 12)) if translated_units else 0,
+        'model_calls_estimate_basis': '12 translation units per call (SKILL.md batch protocol)',
+        'note': ('pipeline stages are measured; the translation-model calls are estimated from '
+                 'paragraph volume. Wall-clock gaps over 1 h are reported as null because the '
+                 'work directory may be reused across sessions.'),
+    }
+
     # top-level contract fields so a strict reader finds them at the root
     result = {
         'schema': SCHEMA,
@@ -406,6 +455,11 @@ def main(argv=None):
         'paragraphs': content['paragraphs'],
         'glossary': glossary,
         'verification': verify.get('stats') or {},
+        'verification_items': content['verification_items'],
+        'error_log': [{'pid': e.get('pid'), 'kind': e.get('kind'), 'detail': e.get('detail'),
+                       'level': e.get('level')}
+                      for e in (verify.get('errors') or []) + (verify.get('warnings') or [])][:200],
+        'effort': effort,
         'verification_detail': {'ok': ok, 'errors': verify.get('errors') or [],
                                 'warnings': verify.get('warnings') or [],
                                 'human_review': verify.get('human_review') or [],

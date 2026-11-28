@@ -80,6 +80,30 @@ def write_json(path, obj):
         json.dump(obj, fh, ensure_ascii=False, indent=1)
 
 
+def _run_meta_path(work):
+    return os.path.join(work, 'run_meta.json')
+
+
+def _run_meta_update(work, stage, started=None, seconds=None, extra=None):
+    """Record stage timing so result.json can report effort honestly."""
+    import datetime
+    path = _run_meta_path(work)
+    try:
+        with open(path, encoding='utf-8') as fh:
+            meta = json.load(fh)
+    except Exception:
+        meta = {}
+    entry = {'started_at': started, 'seconds': round(seconds, 2) if seconds is not None else None}
+    if extra:
+        entry.update(extra)
+    meta[stage] = entry
+    try:
+        with open(path, 'w', encoding='utf-8') as fh:
+            json.dump(meta, fh, ensure_ascii=False, indent=1)
+    except Exception:
+        pass
+
+
 def sha256_file(path, chunk=1 << 20):
     h = hashlib.sha256()
     with open(path, 'rb') as fh:
@@ -159,6 +183,51 @@ def parse_pdf(pdf, out_dir, max_pages=0):
         if doc and doc.get('blocks'):
             return doc, None
         return None, 'no blocks after fallback parse'
+
+
+def parse_with_cli(pdf):
+    """Last resort when no Python PDF backend is importable: the image's own PDF
+    text tool (pdftotext from poppler, or mutool from mupdf). Paragraph layout is
+    reconstructed from blank lines and form feeds; bbox is unavailable, so the
+    locator degrades to a page number and the result says so."""
+    import shutil
+    import subprocess
+    cmd, kind = None, None
+    if shutil.which('pdftotext'):
+        cmd, kind = ['pdftotext', '-layout', '-enc', 'UTF-8', pdf, '-'], 'pdftotext'
+    elif shutil.which('mutool'):
+        cmd, kind = ['mutool', 'draw', '-F', 'txt', pdf], 'mutool'
+    if not cmd:
+        return None, 'no PDF backend and no pdftotext/mutool on PATH'
+    try:
+        out = subprocess.run(cmd, capture_output=True, timeout=300)
+        text = out.stdout.decode('utf-8', 'replace')
+        if not text.strip():
+            return None, f'{kind} produced no text (no text layer?)'
+    except Exception as exc:
+        return None, f'{kind} failed: {exc!r}'
+    pages = text.split('\x0c')
+    blocks = []
+    for pno, page in enumerate(pages, 1):
+        if not page.strip():
+            continue
+        for para in re.split(r'\n\s*\n', page):
+            para = ' '.join(line.strip() for line in para.splitlines() if line.strip())
+            if not para:
+                continue
+            blocks.append({'type': 'body', 'text': para, 'page': pno, 'column': 'full',
+                           'bbox': None, 'locator': f'p.{pno} ({kind}, no bbox)',
+                           'source': kind})
+    if blocks:
+        blocks[0]['type'] = 'title'
+    return {'schema': 'pdfoutline/blocks/v1', 'status': 'partial',
+            'source': {'path': pdf, 'pages': len(pages), 'pages_read': len(pages),
+                       'backend': kind, 'sha256': ''},
+            'layout': {'columns': 1, 'columns_by_page': [1], 'gutters': [],
+                       'body_font_size': None, 'page_size': None},
+            'blocks': blocks, 'tables': [], 'formulas': [], 'figure_captions': [],
+            'uncertainties': [{'kind': 'degraded_backend',
+                               'reason': f'{kind}: no bbox/columns; paragraph split by blank lines'}]}, None
 
 
 def parse_text(path):
@@ -560,6 +629,8 @@ def render_units_md(units, material):
 
 # --------------------------------------------------------------------------- main
 def run(args):
+    import datetime
+    t_start = datetime.datetime.now()
     input_dir = args.input
     out_dir = args.out
     os.makedirs(out_dir, exist_ok=True)
@@ -577,8 +648,12 @@ def run(args):
             sub = os.path.join(out_dir, 'parse' if i == 0 else f'parse_{i}')
             doc, err = parse_pdf(pdf, sub, args.max_pages)
             if doc is None:
-                warnings.append({'kind': 'parse_failed', 'path': pdf, 'reason': err})
-                continue
+                doc, err2 = parse_with_cli(pdf)
+                if doc is None:
+                    warnings.append({'kind': 'parse_failed', 'path': pdf,
+                                     'reason': f'{err}; {err2}'})
+                    continue
+                warnings.append({'kind': 'degraded_backend', 'path': pdf, 'reason': err2})
             merged, merge_notes = merge_units(doc['blocks'], doc)
             prefix = '' if len(pdfs) == 1 else f'D{i + 1}_'
             us = finalize_units(merged, doc, prefix)
@@ -641,6 +716,11 @@ def run(args):
         fh.write(render_units_md(units, materials[0] if materials else {}))
     write_json(os.path.join(out_dir, 'material_index.json'),
                {'case_id': case.get('case_id'), 'materials': materials, 'warnings': warnings})
+    _run_meta_update(out_dir, 'extract',
+                     started=t_start.isoformat(timespec='seconds'),
+                     seconds=(datetime.datetime.now() - t_start).total_seconds(),
+                     extra={'units': stats['units'], 'blocks': sum(m.get('blocks') or 0
+                                                                   for m in materials)})
     summary = {'status': 'ok' if units else 'failed', 'units': stats['units'],
                'required': stats['required'], 'by_kind': stats['by_kind'],
                'cross_page': stats['cross_page_units'], 'out': out_dir,

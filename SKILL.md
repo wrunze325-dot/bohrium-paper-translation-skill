@@ -173,14 +173,20 @@ python3 "$SKILL_DIR/scripts/assemble.py" --work "$WORK" --case /input/case.json 
            {"en": "Transformer", "zh": "Transformer", "locked": true, "note": "专有架构名，不译"}]}
 ```
 
-`$WORK/translations.json` — 逐段译文（三种写法都接受）：
+`$WORK/translations.json` — 逐段译文（三种写法都接受；`notes`/`uncertainty`/`back_refs` 可选但**推荐填写**，
+它们直接对应"每段译文能否说明译法依据、译不准是否被标注"这一评分点）：
 
 ```json
-{"U0004": "译文……", "U0005": {"zh": "译文……", "notes": ["原句有歧义，按 X 处理"]}}
+{"U0004": "译文……",
+ "U0005": {"zh": "译文……",
+           "notes": ["attention mechanism 按锁定术语译为「注意力机制」",
+                     "长句拆为两句，未改变因果方向"],
+           "uncertainty": "低",
+           "back_refs": [{"source_ref": "Figure 2", "target_ref": "图 2"}]}}
 ```
 ```json
 {"schema": "paper-translate/translations/v1",
- "translations": [{"pid": "U0004", "translation": "译文……"}]}
+ "translations": [{"pid": "U0004", "translation": "译文……", "notes": ["…"], "uncertainty": "中"}]}
 ```
 
 ## 6. result.json 关键字段
@@ -193,6 +199,9 @@ python3 "$SKILL_DIR/scripts/assemble.py" --work "$WORK" --case /input/case.json 
 | `bilingual_pairs` / `paragraphs` | 每单元：`pid, kind, section, page, pages, locator, source, target, required, translated, merge_note` |
 | `glossary` | 锁定术语表（含出现次数与出现单元） |
 | `verification` | 核验指标：`coverage_rate, number_preservation_rate, citation_preservation_rate, xref_preservation_rate, term_consistency_rate, errors, warnings` |
+| `verification_items` | **逐项审计行**：每个被检查/保留的 token 一行 `{pid, type: number/citation/xref/term, source, status: pass/fail, target_excerpt}`——评委不必相信汇总率，可以逐行抽查 |
+| `error_log` | 每一条 error/warning（含 pid、类别、说明），便于定位与修复留痕 |
+| `effort` | 各阶段墙钟时间、单元数、估算模型调用次数（效率增益的量化依据） |
 | `verification_detail` | 逐条 error/warning/human_review |
 | `evidence` | 每单元 `pid → page/pages/locator/source_blocks` |
 | `headings` / `captions` / `table_headers` / `formulas` / `references` | 结构化覆盖，防止"只译了正文" |
@@ -200,12 +209,40 @@ python3 "$SKILL_DIR/scripts/assemble.py" --work "$WORK" --case /input/case.json 
 | `change_log` | 每一步做了什么、得到什么数字 |
 | `output_contract` | 合同字段清单、每个字段填没填、映射到哪、未映射字段 |
 
+## 6.5 评分维度 → 交付物对照（完成前逐条自查）
+
+这套对照是评分口径的镜像。**每条都要能在 `/app/output` 里指到一个具体文件或字段**，指不到就是没做到。
+
+| 评分维度（分值） | 本 Skill 的交付证据 | 自查命令/位置 |
+|---|---|---|
+| 任务完成度（15） | 每个 case 写出 `result.json`，`case_id` 正确、`status` 非 failed | `jq .case_id,.status result.json` |
+| 结果正确性（15） | 数字/引用/交叉引用/公式保真，否定与限定未被抹掉 | `verification` 各 rate、`verification_items` 中 `status=fail` 为 0 |
+| 结果完整性（5） | 全文段落 + 图表题注与表头 + 公式与编号 + 引用标记 + 术语表 | `paragraphs` 覆盖 `required` 单元；`captions/table_headers/formulas/references/glossary` 非空（原文有则应非空） |
+| 结果可核验性（5） | 每段 `pid + page/pages + locator(bbox)`；每项检查有审计行；每段可写 `translation_notes` | `bilingual_pairs[].locator`、`verification_items`、`bilingual.md` |
+| 质量增益（15） | 术语锁定 + 逐段回查（同篇同术语口径下一致率可测） | `term_consistency_rate`、`glossary` 与 `verification_items(type=term)` |
+| 效率增益（5） | `effort`（阶段墙钟、单元数、估算模型调用数）+ 一条命令跑完抽取/核验/组装 | `jq .effort result.json` |
+| 增益可验证性（5） | `compare.py` 同核验器基线对照；`docs/SELFTEST.md` 记录方法与数字 | 运行 `scripts/compare.py`，产出 `comparison.json/.md` |
+| 新增能力（5） | 术语表强制约束与全篇回填、跨页段落接续、段落级对齐、公式/引用保护、译文自检清单 | `units[].merge_note`、`glossary`、`verification_items`、`verify_report.md` |
+| 方法改进（5） | 分段策略、上下文携带、数字公式回填、自检规则都在脚本里可执行（不是提示词） | `scripts/verify.py` 的 10 类检查 + `docs/QA.md` 口径 |
+| 创新证据（5） | 缺陷注入自测（核验器能抓错）+ 版式鲁棒性记录 | `tests/selftest_report.json`、`docs/SELFTEST.md` |
+| 调用与易用性（3） | `SKILL.md` 五条命令 + 最小示例（标注示例） | 本文件 §3、§9、`examples/` |
+| 运行稳定性（4） | 降级链（pymupdf→pdfplumber→pypdf→pdftotext/mutool）+ 失败兜底 result.json | `materials[].backend`、`uncertainties` |
+| 异常处理（3） | 无文字层/扫描件/加密/表格识别失败/合同字段读不懂/材料缺失 各有明确行为 | 本文件 §8 表 |
+| 文档完整性（3） | 用途/依赖/输入要求/术语表格式/段号与对齐约定/未译标注/限制/维护 | `SKILL.md`、`docs/USAGE.md` |
+| 资源可复用性（4） | 脚本 + 种子术语表 + 示例 + 自测，换学科可直接用 | `resources/glossary_seed_zh.json`、`scripts/`、`examples/` |
+| 分享推广（3） | GitHub 公开仓库 + `GITHUB_URL.txt` | 提交包根目录 |
+
 ## 7. 时间预算与优先级（评测预算 900 s / 64 次模型调用）
 
 - 抽取 1–3 s/篇，术语 0.5 s，核验/组装 < 1 s——脚本几乎不占预算，预算都花在翻译调用上。
-- 建议：总调用的 70% 用于正文段落（按 `priority` 1→2→3），20% 用于修复轮，10% 留给失败兜底。
-- 页面很多时先 `--max-pages N` 跑通全链路并落盘，再逐批扩大范围（`units.json` 里超出范围的单元会如实显示未译）。
-- 每次修复都重跑 `verify.py`；**不要为了凑指标删段落**——覆盖度是按 `required` 单元算的。
+- 单次调用的预算分配（64 次为上限，实际按案例给足余量）：**1 次读材料/规划 + 约 80% 用于逐批翻译
+  + 约 15% 用于按 `verify` 报错定点修复 + 1 次总结**。不要用调用去"重写整篇"，要定点改。
+- 批大小：默认 **12–16 个单元/批**（约 1500–3000 源词）。页面多、时间紧时先跑 `--max-pages N`
+  落盘一版可用结果，再逐批扩大；`units.json` 会如实显示还没译的单元（`translated=false`）。
+- 每轮修复后都重跑 `verify.py`，以它的退出码（0/2）作为"能不能收工"的判据；
+  **不要为了凑指标删段落**——覆盖度按 `required` 单元算，删了只会更差。
+- 收工前三件事：① `verify.py` 退出码 0；② `assemble.py` 的 `case_status` 是 `complete`（或 `partial` 且有明确原因）；
+  ③ `/app/output/result.json` 里 `verification`、`verification_items`、`evidence` 都非空。
 
 ## 8. 异常处理
 

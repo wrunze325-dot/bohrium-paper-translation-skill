@@ -44,6 +44,41 @@ NEG_TGT = re.compile(r'[不无未非没否仅只除缺禁免]|并非|没有|无�
 XREF_LABEL_TGT = re.compile(r'(图|表|式|方程|章节|附录|算法|补充材料|Fig|Table|Eq|Section)', re.I)
 
 
+def _run_meta_path(work):
+    return os.path.join(work, 'run_meta.json')
+
+
+def _run_meta_update(work, stage, started=None, seconds=None, extra=None):
+    """Record stage timing so result.json can report effort honestly."""
+    import datetime
+    path = _run_meta_path(work)
+    try:
+        with open(path, encoding='utf-8') as fh:
+            meta = json.load(fh)
+    except Exception:
+        meta = {}
+    entry = {'started_at': started, 'seconds': round(seconds, 2) if seconds is not None else None}
+    if extra:
+        entry.update(extra)
+    meta[stage] = entry
+    try:
+        with open(path, 'w', encoding='utf-8') as fh:
+            json.dump(meta, fh, ensure_ascii=False, indent=1)
+    except Exception:
+        pass
+
+
+def _excerpt(text, token, width=28):
+    """A short window around the token, so a reviewer sees it in context."""
+    if not text:
+        return ''
+    i = text.find(token)
+    if i < 0:
+        return ''
+    a, b = max(0, i - width), min(len(text), i + len(token) + width)
+    return ('…' if a else '') + text[a:b].replace('\n', ' ') + ('…' if b < len(text) else '')
+
+
 def load_json(path, default=None):
     try:
         with open(path, encoding='utf-8') as fh:
@@ -260,6 +295,8 @@ def build_glossary_index(units, terms):
 
 # --------------------------------------------------------------------------- main
 def run(args):
+    import datetime
+    t_start = datetime.datetime.now()
     work = args.work
     units_doc = load_json(os.path.join(work, 'units.json'))
     if not units_doc:
@@ -284,6 +321,7 @@ def run(args):
     missing = [u['pid'] for u in required if not (translations.get(u['pid'], {}).get('text') or '').strip()]
 
     num_total = num_ok = cit_total = cit_ok = xref_total = xref_ok = 0
+    items = []          # item-level audit rows: one row per preserved/checked token
     for u in units:
         tr = translations.get(u['pid']) or {'text': '', 'notes': []}
         if not u['translate']:
@@ -303,14 +341,26 @@ def run(args):
         if tr['text']:
             for n in u.get('numbers') or []:
                 num_total += 1
-                num_ok += 1 if ptok.contains_token(tr['text'], n['raw']) else 0
+                ok = ptok.contains_token(tr['text'], n['raw'])
+                num_ok += 1 if ok else 0
+                items.append({'pid': u['pid'], 'type': 'number', 'source': n['raw'],
+                              'status': 'pass' if ok else 'fail',
+                              'target_excerpt': _excerpt(tr['text'], n['raw'])})
             for c in u.get('citations') or []:
                 cit_total += 1
-                cit_ok += 1 if ptok.contains_token(tr['text'], c) else 0
+                ok = ptok.contains_token(tr['text'], c)
+                cit_ok += 1 if ok else 0
+                items.append({'pid': u['pid'], 'type': 'citation', 'source': c,
+                              'status': 'pass' if ok else 'fail',
+                              'target_excerpt': _excerpt(tr['text'], c)})
             for x in u.get('xrefs') or []:
                 xref_total += 1
-                xref_ok += 1 if all(ptok.contains_token(tr['text'], n)
-                                    for n in re.findall(r'\d{1,3}[A-Za-z]?', x)) else 0
+                ok = all(ptok.contains_token(tr['text'], n)
+                         for n in re.findall(r'\d{1,3}[A-Za-z]?', x))
+                xref_ok += 1 if ok else 0
+                items.append({'pid': u['pid'], 'type': 'xref', 'source': x,
+                              'status': 'pass' if ok else 'fail',
+                              'target_excerpt': _excerpt(tr['text'], x)})
 
     # glossary consistency: a locked term counts as consistent when its zh appears
     # in every unit that contains the source term
@@ -325,6 +375,16 @@ def run(args):
                 term_matched_units += 1
             else:
                 term_bad += 1
+
+    for pid, hits in glossary_idx.items():
+        tr = (translations.get(pid) or {}).get('text') or ''
+        if not tr.strip():
+            continue
+        for t in hits:
+            ok = t['zh'] in tr
+            items.append({'pid': pid, 'type': 'term', 'source': t['en'],
+                          'target': t['zh'], 'status': 'pass' if ok else 'fail',
+                          'target_excerpt': _excerpt(tr, t['zh'])})
 
     def rate(a, b):
         return round(a / b, 4) if b else 1.0
@@ -346,6 +406,8 @@ def run(args):
         'term_matched_units': term_matched_units,
         'term_consistency_rate': rate(term_matched_units, term_hit_units),
         'cross_page_units': sum(1 for u in units if len(u.get('pages') or []) > 1),
+        'verification_items': len(items),
+        'verification_items_passed': sum(1 for i in items if i['status'] == 'pass'),
         'errors': len(errors), 'warnings': len(warnings),
         'missing_pids': missing,
     }
@@ -374,8 +436,14 @@ def run(args):
         'human_review': human_review,
         'load_notes': load_notes,
         'per_unit': per_unit,
+        'items': items[:8000],
     }
     write_json(os.path.join(work, 'verify.json'), doc)
+    _run_meta_update(work, 'verify',
+                     started=t_start.isoformat(timespec='seconds'),
+                     seconds=(datetime.datetime.now() - t_start).total_seconds(),
+                     extra={'errors': len(errors), 'warnings': len(warnings),
+                            'items': len(items)})
 
     # readable report
     lines = ['# Translation verification report', '',
@@ -418,7 +486,9 @@ def run(args):
                'number_preservation': stats['number_preservation_rate'],
                'citation_preservation': stats['citation_preservation_rate'],
                'term_consistency': stats['term_consistency_rate'],
-               'errors': len(errors), 'warnings': len(warnings),
+               'verification_items': len(items),
+        'verification_items_passed': sum(1 for i in items if i['status'] == 'pass'),
+        'errors': len(errors), 'warnings': len(warnings),
                'missing': len(missing), 'report': os.path.join(work, 'verify_report.md')}
     print('VERIFY ' + json.dumps(summary, ensure_ascii=False), file=sys.stderr)
     if args.json:

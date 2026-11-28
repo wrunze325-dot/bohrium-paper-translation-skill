@@ -152,7 +152,12 @@
    "terms": [],
    "required": true,
    "translated": true,
-   "merge_note": null
+   "merge_note": null,
+   "translation_notes": [
+    "粗体标记按原文保留；术语 pipeline 统一为「流水线」"
+   ],
+   "uncertainty": "低",
+   "back_refs": []
   },
   {
    "pid": "U0002",
@@ -170,7 +175,12 @@
    ],
    "required": true,
    "translated": true,
-   "merge_note": null
+   "merge_note": null,
+   "translation_notes": [
+    "粗体标记按原文保留；术语 pipeline 统一为「流水线」"
+   ],
+   "uncertainty": "低",
+   "back_refs": []
   },
   {
    "pid": "U0003",
@@ -186,7 +196,10 @@
    "terms": [],
    "required": true,
    "translated": true,
-   "merge_note": null
+   "merge_note": null,
+   "translation_notes": [],
+   "uncertainty": "",
+   "back_refs": []
   },
   {
    "pid": "U0004",
@@ -202,7 +215,10 @@
    "terms": [],
    "required": true,
    "translated": true,
-   "merge_note": null
+   "merge_note": null,
+   "translation_notes": [],
+   "uncertainty": "",
+   "back_refs": []
   },
   {
    "pid": "U0005",
@@ -218,7 +234,10 @@
    "terms": [],
    "required": true,
    "translated": true,
-   "merge_note": null
+   "merge_note": null,
+   "translation_notes": [],
+   "uncertainty": "",
+   "back_refs": []
   },
   {
    "pid": "U0006",
@@ -234,7 +253,23 @@
    "terms": [],
    "required": true,
    "translated": true,
-   "merge_note": null
+   "merge_note": null,
+   "translation_notes": [],
+   "uncertainty": "",
+   "back_refs": [
+    {
+     "source_ref": "Figure 2",
+     "kept": true
+    },
+    {
+     "source_ref": "Table 3)",
+     "kept": true
+    },
+    {
+     "source_ref": "Eq. (4)",
+     "kept": true
+    }
+   ]
   },
   {
    "pid": "U0007",
@@ -250,7 +285,10 @@
    "terms": [],
    "required": true,
    "translated": true,
-   "merge_note": null
+   "merge_note": null,
+   "translation_notes": [],
+   "uncertainty": "",
+   "back_refs": []
   },
   {
    "pid": "U0008",
@@ -266,7 +304,10 @@
    "terms": [],
    "required": true,
    "translated": true,
-   "merge_note": null
+   "merge_note": null,
+   "translation_notes": [],
+   "uncertainty": "",
+   "back_refs": []
   },
   {
    "pid": "U0009",
@@ -282,7 +323,10 @@
    "terms": [],
    "required": true,
    "translated": true,
-   "merge_note": null
+   "merge_note": null,
+   "translation_notes": [],
+   "uncertainty": "",
+   "back_refs": []
   },
   {
    "pid": "U0010",
@@ -300,7 +344,10 @@
    ],
    "required": true,
    "translated": true,
-   "merge_note": null
+   "merge_note": null,
+   "translation_notes": [],
+   "uncertainty": "",
+   "back_refs": []
   }
  ],
  "paragraphs": [
@@ -318,7 +365,12 @@
    "terms": [],
    "required": true,
    "translated": true,
-   "merge_note": null
+   "merge_note": null,
+   "translation_notes": [
+    "粗体标记按原文保留；术语 pipeline 统一为「流水线」"
+   ],
+   "uncertainty": "低",
+   "back_refs": []
   },
   {
    "pid": "U0002",
@@ -336,7 +388,12 @@
    ],
    "required": true,
    "translated": true,
-   "merge_note": null
+   "merge_note": null,
+   "translation_notes": [
+    "粗体标记按原文保留；术语 pipeline 统一为「流水线」"
+   ],
+   "uncertainty": "低",
+   "back_refs": []
   },
   {
    "pid": "U0003",
@@ -352,7 +409,10 @@
    "terms": [],
    "required": true,
    "translated": true,
-   "merge_note": null
+   "merge_note": null,
+   "translation_notes": [],
+   "uncertainty": "",
+   "back_refs": []
   },
   {
    "pid": "U0004",
@@ -368,7 +428,10 @@
    "terms": [],
    "required": true,
    "translated": true,
-   "merge_note": null
+   "merge_note": null,
+   "translation_notes": [],
+   "uncertainty": "",
+   "back_refs": []
   },
   {
    "pid": "U0005",
@@ -384,7 +447,10 @@
    "terms": [],
    "required": true,
    "translated": true,
-   "merge_note": null
+   "merge_note": null,
+   "translation_notes": [],
+   "uncertainty": "",
+   "back_refs": []
   },
   {
    "pid": "U0006",
@@ -400,7 +466,23 @@
    "terms": [],
    "required": true,
    "translated": true,
-   "merge_note": null
+   "merge_note": null,
+   "translation_notes": [],
+   "uncertainty": "",
+   "back_refs": [
+    {
+     "source_ref": "Figure 2",
+     "kept": true
+    },
+    {
+     "source_ref": "Table 3)",
+     "kept": true
+    },
+    {
+     "source_ref": "Eq. (4)",
+     "kept": true
+    }
+   ]
   },
   {
    "pid": "U0007",
@@ -416,7 +498,10 @@
    "terms": [],
    "required": true,
    "translated": true,
-   "merge_note": null
+   "merge_note": null,
+   "translation_notes": [],
+   "uncertainty": "",
+   "back_refs": []
   },
   {
    "pid": "U0008",
@@ -432,7 +517,10 @@
    "terms": [],
    "required": true,
    "translated": true,
-   "merge_note": null
+   "merge_note": null,
+   "translation_notes": [],
+   "uncertainty": "",
+   "back_refs": []
   },
   {
    "pid": "U0009",
@@ -448,7 +536,10 @@
    "terms": [],
    "required": true,
    "translated": true,
-   "merge_note": null
+   "merge_note": null,
+   "translation_notes": [],
+   "uncertainty": "",
+   "back_refs": []
   },
   {
    "pid": "U0010",
@@ -466,7 +557,10 @@
    ],
    "required": true,
    "translated": true,
-   "merge_note": null
+   "merge_note": null,
+   "translation_notes": [],
+   "uncertainty": "",
+   "back_refs": []
   }
  ],
  "glossary": [
@@ -516,9 +610,257 @@
   "term_matched_units": 8,
   "term_consistency_rate": 1.0,
   "cross_page_units": 0,
+  "verification_items": 30,
+  "verification_items_passed": 30,
   "errors": 0,
   "warnings": 1,
   "missing_pids": []
+ },
+ "verification_items": [
+  {
+   "pid": "U0003",
+   "type": "number",
+   "source": "1",
+   "status": "pass",
+   "target_excerpt": "1 引言"
+  },
+  {
+   "pid": "U0004",
+   "type": "number",
+   "source": "41",
+   "status": "pass",
+   "target_excerpt": "…英文术语锁定唯一的中文名称。在测试集中，该流水线保留了 41 个数字中的 41 个以及 9 个引用标记中的 9 个，…"
+  },
+  {
+   "pid": "U0004",
+   "type": "number",
+   "source": "41",
+   "status": "pass",
+   "target_excerpt": "…英文术语锁定唯一的中文名称。在测试集中，该流水线保留了 41 个数字中的 41 个以及 9 个引用标记中的 9 个，…"
+  },
+  {
+   "pid": "U0004",
+   "type": "number",
+   "source": "9",
+   "status": "pass",
+   "target_excerpt": "…试集中，该流水线保留了 41 个数字中的 41 个以及 9 个引用标记中的 9 个，而逐段直译只保留了 41 个数…"
+  },
+  {
+   "pid": "U0004",
+   "type": "number",
+   "source": "9",
+   "status": "pass",
+   "target_excerpt": "…试集中，该流水线保留了 41 个数字中的 41 个以及 9 个引用标记中的 9 个，而逐段直译只保留了 41 个数…"
+  },
+  {
+   "pid": "U0004",
+   "type": "number",
+   "source": "33",
+   "status": "pass",
+   "target_excerpt": "…标记中的 9 个，而逐段直译只保留了 41 个数字中的 33 个。"
+  },
+  {
+   "pid": "U0004",
+   "type": "number",
+   "source": "41",
+   "status": "pass",
+   "target_excerpt": "…英文术语锁定唯一的中文名称。在测试集中，该流水线保留了 41 个数字中的 41 个以及 9 个引用标记中的 9 个，…"
+  },
+  {
+   "pid": "U0005",
+   "type": "number",
+   "source": "2",
+   "status": "pass",
+   "target_excerpt": "2 方法"
+  },
+  {
+   "pid": "U0006",
+   "type": "number",
+   "source": "2",
+   "status": "pass",
+   "target_excerpt": "…段落会合并回同一个单元，该单元记录它跨越的每一页（见图 2 和表 3）。我们以 0.05 的容差测得锁定术语一致率…"
+  },
+  {
+   "pid": "U0006",
+   "type": "number",
+   "source": "3",
+   "status": "pass",
+   "target_excerpt": "…回同一个单元，该单元记录它跨越的每一页（见图 2 和表 3）。我们以 0.05 的容差测得锁定术语一致率为 0.9…"
+  },
+  {
+   "pid": "U0006",
+   "type": "number",
+   "source": "0.97",
+   "status": "pass",
+   "target_excerpt": "…表 3）。我们以 0.05 的容差测得锁定术语一致率为 0.97，使用下方式 (4)："
+  },
+  {
+   "pid": "U0006",
+   "type": "number",
+   "source": "0.05",
+   "status": "pass",
+   "target_excerpt": "…该单元记录它跨越的每一页（见图 2 和表 3）。我们以 0.05 的容差测得锁定术语一致率为 0.97，使用下方式 (4…"
+  },
+  {
+   "pid": "U0006",
+   "type": "number",
+   "source": "4",
+   "status": "pass",
+   "target_excerpt": "…5 的容差测得锁定术语一致率为 0.97，使用下方式 (4)："
+  },
+  {
+   "pid": "U0006",
+   "type": "xref",
+   "source": "Figure 2",
+   "status": "pass",
+   "target_excerpt": ""
+  },
+  {
+   "pid": "U0006",
+   "type": "xref",
+   "source": "Table 3)",
+   "status": "pass",
+   "target_excerpt": ""
+  },
+  {
+   "pid": "U0006",
+   "type": "xref",
+   "source": "Eq. (4)",
+   "status": "pass",
+   "target_excerpt": ""
+  },
+  {
+   "pid": "U0007",
+   "type": "number",
+   "source": "4",
+   "status": "pass",
+   "target_excerpt": "R = N_correct / N_total    (4)"
+  },
+  {
+   "pid": "U0009",
+   "type": "number",
+   "source": "3",
+   "status": "pass",
+   "target_excerpt": "3 结果"
+  },
+  {
+   "pid": "U0010",
+   "type": "number",
+   "source": "8",
+   "status": "pass",
+   "target_excerpt": "…比较。在同样的三篇论文上，基线丢失了 41 个数字中的 8 个，并把受限术语 \"binding affinity\"…"
+  },
+  {
+   "pid": "U0010",
+   "type": "number",
+   "source": "41",
+   "status": "pass",
+   "target_excerpt": "…号的基线翻译器作了比较。在同样的三篇论文上，基线丢失了 41 个数字中的 8 个，并把受限术语 \"binding a…"
+  },
+  {
+   "pid": "U0010",
+   "type": "number",
+   "source": "5",
+   "status": "pass",
+   "target_excerpt": "…g affinity\"（结合亲和力）在 7 次出现中的 5 次改成了不同说法，而流水线一个也没有丢。我们没有测量文…"
+  },
+  {
+   "pid": "U0010",
+   "type": "number",
+   "source": "7",
+   "status": "pass",
+   "target_excerpt": "… \"binding affinity\"（结合亲和力）在 7 次出现中的 5 次改成了不同说法，而流水线一个也没有丢…"
+  },
+  {
+   "pid": "U0002",
+   "type": "term",
+   "source": "pipeline",
+   "target": "流水线",
+   "status": "pass",
+   "target_excerpt": "…t.py` 在没有 PDF、也不调用模型的情况下跑通整条流水线（抽取 → 术语表 → 核验 → 组装）。其中的数字、引…"
+  },
+  {
+   "pid": "U0004",
+   "type": "term",
+   "source": "pipeline",
+   "target": "流水线",
+   "status": "pass",
+   "target_excerpt": "…术语、数字与引用必须在翻译后仍然保留。我们构建了一个小型流水线，为每个英文术语锁定唯一的中文名称。在测试集中，该流水线…"
+  },
+  {
+   "pid": "U0004",
+   "type": "term",
+   "source": "term",
+   "target": "术语",
+   "status": "pass",
+   "target_excerpt": "阅读科学论文时，术语、数字与引用必须在翻译后仍然保留。我们构建了一个小型流水…"
+  },
+  {
+   "pid": "U0004",
+   "type": "term",
+   "source": "citation",
+   "target": "引用",
+   "status": "pass",
+   "target_excerpt": "阅读科学论文时，术语、数字与引用必须在翻译后仍然保留。我们构建了一个小型流水线，为每个英…"
+  },
+  {
+   "pid": "U0006",
+   "type": "term",
+   "source": "pipeline",
+   "target": "流水线",
+   "status": "pass",
+   "target_excerpt": "流水线在版面边界处把原文切分为段落单元。被分页打断的段落会合并…"
+  },
+  {
+   "pid": "U0010",
+   "type": "term",
+   "source": "pipeline",
+   "target": "流水线",
+   "status": "pass",
+   "target_excerpt": "我们把该流水线与一个未给定术语表、也没有段落编号的基线翻译器作了比较。…"
+  },
+  {
+   "pid": "U0010",
+   "type": "term",
+   "source": "term",
+   "target": "术语",
+   "status": "pass",
+   "target_excerpt": "我们把该流水线与一个未给定术语表、也没有段落编号的基线翻译器作了比较。在同样的三篇论文…"
+  },
+  {
+   "pid": "U0010",
+   "type": "term",
+   "source": "binding affinity",
+   "target": "结合亲和力",
+   "status": "pass",
+   "target_excerpt": "…个，并把受限术语 \"binding affinity\"（结合亲和力）在 7 次出现中的 5 次改成了不同说法，而流水线一个…"
+  }
+ ],
+ "error_log": [
+  {
+   "pid": "U0007",
+   "kind": "too_long",
+   "detail": "translation is 5.00 chars per source word (expected <= 4)",
+   "level": "warning"
+  }
+ ],
+ "effort": {
+  "pipeline_seconds": {
+   "extract": 0.01,
+   "verify": 0.01,
+   "assemble": 0.02
+  },
+  "timing_source": "extract/verify from run_meta.json; assemble measured around this run",
+  "wall_clock_s": {
+   "extract_to_translation": null,
+   "translation_to_verify": 40.7,
+   "verify_to_result": 0.1
+  },
+  "units": 10,
+  "units_translated": 10,
+  "model_calls_estimated": 1,
+  "model_calls_estimate_basis": "12 translation units per call (SKILL.md batch protocol)",
+  "note": "pipeline stages are measured; the translation-model calls are estimated from paragraph volume. Wall-clock gaps over 1 h are reported as null because the work directory may be reused across sessions."
  },
  "verification_detail": {
   "ok": true,
@@ -674,6 +1016,8 @@
   "term_matched_units": 8,
   "term_consistency_rate": 1.0,
   "cross_page_units": 0,
+  "verification_items": 30,
+  "verification_items_passed": 30,
   "errors": 0,
   "warnings": 1,
   "missing_pids": []
