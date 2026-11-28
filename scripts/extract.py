@@ -127,6 +127,86 @@ def load_case(input_dir, case_path=None):
             'output_contract': case.get('output_contract') or {}}
 
 
+
+def _norm_glossary_rows(rows):
+    """Normalise many glossary shapes to [{en, zh}]."""
+    out = []
+    if isinstance(rows, dict):
+        rows = [{'en': k, 'zh': v} for k, v in rows.items()]
+    for r in rows or []:
+        if not isinstance(r, dict):
+            continue
+        en = r.get('en') or r.get('term') or r.get('source') or r.get('english') or r.get('src')
+        zh = r.get('zh') or r.get('translation') or r.get('target') or r.get('chinese') or r.get('dst')
+        if isinstance(en, str) and isinstance(zh, str) and en.strip() and zh.strip():
+            out.append({'en': en.strip(), 'zh': zh.strip(),
+                        'note': r.get('note') or r.get('notes') or ''})
+    return out
+
+
+def load_provided_glossary(input_dir, case_raw):
+    """A case may ship its own glossary (same table for baseline and skill runs).
+    Use it when present: it is the evaluation's terminology contract."""
+    found, notes = [], []
+    raw_case = case_raw or {}
+    for key in ('glossary', 'terms', 'terminology', 'term_table', 'glossary_path',
+                'terminology_path'):
+        val = raw_case.get(key)
+        if not val:
+            continue
+        if isinstance(val, str):
+            path = val if os.path.isabs(val) else os.path.join(input_dir, val)
+            if os.path.isfile(path):
+                found += _glossary_from_file(path)
+            else:
+                notes.append(f'case.{key} -> {val} not found')
+        elif isinstance(val, (list, dict)):
+            found += _norm_glossary_rows(val)
+    if os.path.isdir(input_dir):
+        for name in sorted(os.listdir(input_dir)):
+            low = name.lower()
+            if 'glossary' in low or 'term' in low:
+                path = os.path.join(input_dir, name)
+                if os.path.isfile(path):
+                    found += _glossary_from_file(path)
+    seen, dedup = set(), []
+    for row in found:
+        k = row['en'].lower()
+        if k in seen:
+            continue
+        seen.add(k)
+        dedup.append(row)
+    return {'schema': 'paper-translate/glossary/v1', 'source': 'provided_by_case',
+            'terms': [dict(t, locked=True) for t in dedup]}, notes
+
+
+def _glossary_from_file(path):
+    low = path.lower()
+    rows = []
+    try:
+        if low.endswith('.json'):
+            doc = read_json(path) or {}
+            rows = _norm_glossary_rows(doc.get('terms') if isinstance(doc, dict) else doc)
+        else:
+            with open(path, encoding='utf-8', errors='replace') as fh:
+                lines = [ln.rstrip('\n') for ln in fh]
+            for i, line in enumerate(lines):
+                if not line.strip():
+                    continue
+                if i == 0 and any(h in line.lower() for h in ('en,', 'en\t', 'term,', 'source,')):
+                    continue          # header row
+                parts = None
+                for sep in ('\t', ',', '|', '=', '->', ':'):
+                    if sep in line:
+                        parts = [x.strip() for x in line.split(sep, 1)]
+                        break
+                if parts and len(parts) == 2 and parts[0] and parts[1]:
+                    rows.append({'en': parts[0], 'zh': parts[1]})
+    except Exception:
+        return []
+    return rows
+
+
 def discover_materials(input_dir, case):
     """Explicit --pdf/--text wins; otherwise scan the input directory."""
     pdfs, texts = [], []
@@ -635,6 +715,10 @@ def run(args):
     out_dir = args.out
     os.makedirs(out_dir, exist_ok=True)
     case = load_case(input_dir, args.case)
+    provided_glossary, gl_notes = load_provided_glossary(input_dir, case.get('raw') or {})
+    if provided_glossary['terms']:
+        write_json(os.path.join(out_dir, 'glossary_provided.json'), provided_glossary)
+        log(f'provided glossary: {len(provided_glossary["terms"])} terms')
     pdfs, texts = discover_materials(input_dir, case)
     if args.pdf:
         pdfs = [args.pdf]
@@ -708,7 +792,9 @@ def run(args):
         'layout_note': ('paragraphs split by a page/column break are merged and record all '
                         'pages in units[].pages'),
         'stats': stats,
-        'uncertainties': warnings + [u for m in materials for u in (m.get('uncertainties') or [])],
+        'provided_glossary': {'count': len(provided_glossary['terms']),
+                              'path': 'glossary_provided.json' if provided_glossary['terms'] else None},
+        'uncertainties': warnings + gl_notes + [u for m in materials for u in (m.get('uncertainties') or [])],
         'units': units,
     }
     write_json(os.path.join(out_dir, 'units.json'), result)

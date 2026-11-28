@@ -212,6 +212,11 @@ def main(argv=None):
         return 4
     units = units_doc['units']
     seed = load_seed(args.seed)
+    provided = load_json(os.path.join(args.work, 'glossary_provided.json')) or {}
+    provided_terms = {t['en'].lower(): t for t in (provided.get('terms') or [])
+                      if t.get('en') and t.get('zh')}
+    for k, v in provided_terms.items():          # the case's own table wins
+        seed[k] = {'en': v['en'], 'zh': v['zh'], 'domain': 'provided'}
     cands = collect_candidates(units, args.min_count, args.max_terms)
 
     # the work table: seed hits are pre-translated, everything else waits for the translator
@@ -221,11 +226,25 @@ def main(argv=None):
         zh = hit['zh'] if hit else ''
         if zh:
             prefilled += 1
+        from_case = c['en'].lower() in provided_terms
         work.append({'en': c['en'], 'zh': zh, 'locked': bool(zh), 'count': c['count'],
-                     'pids': c['pids'][:80], 'domain': hit['domain'] if hit else '',
-                     'source': 'seed' if hit else 'extracted', 'note': ''})
+                     'pids': c['pids'][:80],
+                     'domain': 'provided' if from_case else (hit['domain'] if hit else ''),
+                     'source': 'provided' if from_case else ('seed' if hit else 'extracted'),
+                     'note': '来自 case 提供的术语表（评测口径）' if from_case else ''})
+
+    # the case's own glossary is a contract: keep every row even when the term never
+    # shows up as a candidate, and put those rows first so they are never dropped
+    have = {w['en'].lower() for w in work}
+    provided_rows = [{'en': v['en'], 'zh': v['zh'], 'locked': True, 'count': '',
+                      'pids': [], 'domain': 'provided', 'source': 'provided', 'note': ''}
+                     for k, v in provided_terms.items() if k not in have]
+    if provided_rows:
+        work = provided_rows + work
+        prefilled += len(provided_rows)
 
     doc = {'schema': SCHEMA, 'case_id': units_doc.get('case_id'),
+           'provided_terms': len(provided_terms),
            'source_language': units_doc.get('source_language'),
            'target_language': units_doc.get('target_language'),
            'seed_terms_loaded': len(seed), 'candidates': cands,

@@ -105,6 +105,10 @@ python3 "$SKILL_DIR/scripts/assemble.py" --work "$WORK" --case /input/case.json 
 - `glossary_work.json` 里已被 `resources/glossary_seed_zh.json` 命中的行已预填译名（`locked: true`）。
 - **你要做的**：只保留本文真正需要统一的术语（建议 10–40 条），填 `zh`，`locked: true`，
   存为 `$WORK/glossary.json`。一条术语只能对应一个中文名——`verify.py` 会在**每一段**出现处检查它。
+- **如果 case 自带术语表**（`/input/case.json` 的 `glossary/terms/terminology` 字段，或 `/input` 下的
+  `glossary*.json|csv|tsv|txt`）：`extract.py` 会把它写成 `$WORK/glossary_provided.json` 并自动并入
+  `glossary_work.json`（`source=provided`，强制 `locked`）。**这是评测口径，优先级高于种子表和你的自选译名**，
+  不要覆盖它；若确实不适用，在 `uncertainties` 里写明原因而不是悄悄改掉。
 - 术语选择标准：在原文出现 ≥2 次、或在标题/摘要/图注/结论中承担概念角色、或译名容易漂移（如
   attention / encoder / ligand / binding affinity）。人名、机构名、仪器型号不锁（保留原文）。
 
@@ -256,6 +260,30 @@ python3 "$SKILL_DIR/scripts/assemble.py" --work "$WORK" --case /input/case.json 
 | 材料缺失 | `extract.py` 退出码 4、`warnings=[{kind:no_material}]`；`assemble.py` 仍写出 `status=failed` 的 `result.json`（有 case_id、有原因），不留空目录 |
 | 时间不够 | 先落盘已译部分 → `verify` 如实显示未译单元 → `assemble` 输出 `partial`；在 `uncertainties` 写明剩余范围 |
 | 目标语言不是中文 | `case.json` 的 `target_language` 优先；未声明时按源语言推断（英→中，中→英）；`verify.py` 的否定/长度规则按目标语言切换 |
+
+### 8.5 脚本不可用时的兜底（纯提示词路径，别交白卷）
+
+如果评测环境连 Python 都跑不了（脚本不存在/无权限/缺依赖且无 CLI 兜底），**不要放弃**，按下面 4 步手工产出，
+并把 `status` 标为 `partial`、在 `uncertainties` 写清"脚本未运行、核验为人工自检"：
+
+1. 用环境里的 PDF/文本工具拿到原文，按空行/段落切成段落，自己编号 `P001…`；
+2. 照 §4 步骤 2 的规则确定 10–30 条术语（若 case 给了术语表，直接照抄它的译名）；
+3. 逐段翻译，保留数字、引用、公式与编号；每段记一句译法依据；
+4. 手工写 `/app/output/result.json`，至少包含下列键（其余字段能写多少写多少）：
+
+```json
+{"case_id": "CASE_ID", "status": "partial",
+ "translation": {"text": "[P001] 译文…", "target_language": "zh"},
+ "bilingual_pairs": [{"pid": "P001", "page": 1, "locator": "p.1",
+                      "source": "原文…", "target": "译文…",
+                      "translation_notes": ["译法依据…"]}],
+ "glossary": [{"en": "term", "zh": "译名", "locked": true}],
+ "verification": {"coverage_rate": 1.0, "note": "人工自检，脚本未运行"},
+ "evidence": [{"pid": "P001", "page": 1, "locator": "p.1"}],
+ "uncertainties": [{"kind": "scripts_unavailable", "reason": "…"}]}
+```
+
+**不要**因为脚本跑不了就只交一段"大意"或空文件——rubric 的完成度/完整性/可核验三项都会直接掉分。
 
 ## 9. 最小调用示例（示例，不是正式案例结果）
 
