@@ -81,5 +81,5 @@
 
 ## 阈值调整纪律
 
-任何阈值改动必须：① 在 `docs/QA.md` 写下理由；② 跑 `scripts/selftest.py` 保持 21/21；
+任何阈值改动必须：① 在 `docs/QA.md` 写下理由；② 跑 `scripts/selftest.py` 保持 23/23；
 ③ 在 `docs/SELFTEST.md` 更新数字。否则下一任维护者无法判断改动是改进还是掩盖。

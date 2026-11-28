@@ -1,7 +1,7 @@
 {
  "schema": "paper-translate/selftest/v1",
- "checks": 21,
- "passed": 21,
+ "checks": 23,
+ "passed": 23,
  "failed": 0,
  "ok": true,
  "results": [
@@ -54,6 +54,16 @@
    "check": "verifier does not flag the clean parts as errors",
    "ok": true,
    "detail": "coverage=0.9"
+  },
+  {
+   "check": "healthcheck reports the runtime",
+   "ok": true,
+   "detail": "rc=0"
+  },
+  {
+   "check": "run_all writes result.json even without a translation",
+   "ok": true,
+   "detail": "rc=0"
   },
   {
    "check": "assemble writes result.json",

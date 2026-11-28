@@ -172,6 +172,28 @@ def main(argv=None):
           (ver_bad.get('stats') or {}).get('coverage_rate', 0) < 1.0,
           f"coverage={(ver_bad.get('stats') or {}).get('coverage_rate')}")
 
+    # 4b. one-command entrypoint and healthcheck must work, in their own scratch dir so
+    # they never touch the case work dir used by the checks above
+    import tempfile as _tf
+    scratch = _tf.mkdtemp(prefix='paper-translate-entry-')
+    s_in = os.path.join(scratch, 'input')
+    os.makedirs(s_in, exist_ok=True)
+    shutil.copy(SAMPLE, os.path.join(s_in, 'source.md'))
+    shutil.copy(os.path.join(work, 'case.json'), os.path.join(s_in, 'case.json'))
+    rc_h, log_h = run([sys.executable, os.path.join(HERE, 'healthcheck.py'), '--input', s_in])
+    try:
+        hc = json.loads(log_h[log_h.index('{'):]) if '{' in log_h else {}
+    except Exception:
+        hc = {}
+    check('healthcheck reports the runtime', rc_h == 0 and 'pdf_backends' in hc,
+          f"rc={rc_h}")
+    rc_all, log_all = run([sys.executable, os.path.join(HERE, 'run_all.py'),
+                           '--input', s_in, '--work', os.path.join(scratch, 'work'),
+                           '--out', os.path.join(scratch, 'out')])
+    check('run_all writes result.json even without a translation',
+          os.path.isfile(os.path.join(scratch, 'out', 'result.json')), f'rc={rc_all}')
+    shutil.rmtree(scratch, ignore_errors=True)
+
     # 5. assembly: every declared field is present, the impossible one is reported
     rc, log = run([sys.executable, os.path.join(HERE, 'assemble.py'), '--work', work,
                    '--case', os.path.join(work, 'case.json'), '--out', work])

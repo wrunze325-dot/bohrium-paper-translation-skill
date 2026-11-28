@@ -36,6 +36,10 @@ scripts/verify.py              入口 4：逐段机械核验（覆盖、数字�
 scripts/assemble.py            入口 5：按 case.output_contract 组装 result.json + 双语对照件
 scripts/compare.py             增益度量：同一原文、同一核验器，比较基线译法与本 Skill 译法
 scripts/selftest.py            自测：无 PDF、无模型跑通全链路，并验证核验器能抓到注入的缺陷
+scripts/run_all.py             一条命令跑完 抽取→术语→核验→组装；无译文时也写出诚实的 partial 结果
+scripts/healthcheck.py         运行环境体检：输入清单、PDF 后端/OCR 可用性、脚本齐备性
+run.py                         包根入口，等价于 scripts/run_all.py（给自动化调用方用）
+requirements.txt               依赖声明：pymupdf / pdfplumber / pypdf 任一即可（最好全装）
 resources/glossary_seed_zh.json 跨学科种子术语表（148 条；只在原文出现时启用）
 examples/                      最小输入、最小调用与示例输出（均标注为示例）
 docs/USAGE.md                  操作手册：逐步命令、批处理协议、修复循环、时间预算
@@ -68,6 +72,15 @@ python3 "$SKILL_DIR/scripts/verify.py" --work "$WORK"
 
 # 5) 按合同组装结果（result.json + bilingual.md + glossary.csv + units.jsonl + result.md）
 python3 "$SKILL_DIR/scripts/assemble.py" --work "$WORK" --case /input/case.json --out "$OUT"
+```
+
+**一条命令版（推荐先跑一次，确保环境与入口没问题）**：
+
+```bash
+python3 /skills/weekly-skill/scripts/healthcheck.py --input /input   # 输入清单 + PDF 后端可用性
+python3 /skills/weekly-skill/run.py --input /input --work /app/work --out /app/output
+# 它会做：抽取 → 术语 → （有译文才核验）→ 组装，并保证 /app/output/result.json 一定存在
+# 之后按第 3 步翻译、再跑 verify/assemble 覆盖成完整结果
 ```
 
 时间不够时的强制顺序：**先跑通 1→5 落盘一版**（哪怕只译了摘要+前几段），再用剩余时间补段落并重跑 4→5。
@@ -323,7 +336,7 @@ python3 "$SKILL_DIR/scripts/assemble.py" --work /tmp/demo \
 ## 10. 自查
 
 ```bash
-# 无 PDF、无模型，跑通全链路 + 验证核验器能抓到注入缺陷（21 项检查）
+# 无 PDF、无模型，跑通全链路 + 验证核验器能抓到注入缺陷（23 项检查）
 python3 "$SKILL_DIR/scripts/selftest.py"
 
 # 同一原文、同一核验器，比较"逐段直译"与"本 Skill 译法"（增益可复现）
@@ -337,7 +350,11 @@ python3 "$SKILL_DIR/scripts/compare.py" --work "$WORK" \
 
 - Python 3.9+（评测镜像自带 `scientific-python`）；PDF 后端按 `pymupdf` → `pdfplumber` → `pypdf` 三级降级，
   后端不同会影响 bbox 精度，结果里 `materials[].backend` 如实记录。
-- 可选：`tesseract`/`pytesseract`（仅扫描页 OCR）。安装：`pip install pymupdf pdfplumber`。
+- 依赖声明在包根 `requirements.txt`：`pymupdf` / `pdfplumber` / `pypdf` **任一**即可（建议全装，
+  先装 pymupdf 与 pdfplumber）。安装：`pip install -r requirements.txt`。
+- 可选：`tesseract` + `pytesseract`（仅扫描页 OCR）；没有任何 Python PDF 库时，会用镜像自带的
+  `pdftotext` / `mutool` 兜底（缺 bbox，会在 `materials[].backend` 与 `uncertainties` 里标注）。
+- 先跑 `scripts/healthcheck.py` 看后端可用性，避免把预算花在"库缺失"上。
 - 不联网、不调用外部 API；翻译由调用本 Skill 的 Agent 完成，脚本只做抽取、抽取式统计与机械核验。
 - 资源规模：26 个 UTF-8 文本文件（11 个脚本 + 1 个种子术语表 + 3 篇文档 + 7 个示例 + 自测报告 +
   SKILL.md/README.md），单文件 ≤ 53 KB，总计约 280 KB，无二进制、无符号链接，
@@ -356,4 +373,4 @@ python3 "$SKILL_DIR/scripts/compare.py" --work "$WORK" \
 
 - 版本：1.0（2026-11）。变更记录见 `docs/USAGE.md` 末尾。
 - 维护方式：`resources/glossary_seed_zh.json` 直接加行即可全量生效；`docs/QA.md` 记录误报与阈值调整理由；
-  修改脚本后跑 `scripts/selftest.py`（应保持 21/21）再提交。
+  修改脚本后跑 `scripts/selftest.py`（应保持 23/23）再提交。
