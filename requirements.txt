@@ -1,8 +1,0 @@
-# paper-translate -- Python dependencies
-# Any ONE PDF backend is enough; the skill degrades pymupdf -> pdfplumber -> pypdf,
-# then falls back to the image's pdftotext / mutool CLI when no Python backend exists.
-pymupdf>=1.23
-pdfplumber>=0.10
-pypdf>=3.0
-# optional, only for scanned PDFs without a text layer (also needs the tesseract binary)
-# pytesseract>=0.3.10

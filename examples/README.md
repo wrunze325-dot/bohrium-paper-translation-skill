@@ -1,32 +1,39 @@
 # examples — 最小调用示例（全部标注为示例）
 
-这些文件只用于说明接口与完整使用流程，**不是任何正式案例的结果**，也不包含赛题固定案例的答案。
+本目录**只放输入示例**，不放任何结果文件：提交契约明确要求"不要提交预先写好的答案或正式测试输出"，
+所以完整结果请自己跑出来，不要把示例结果当成案例答案。
 
 | 文件 | 说明 |
 |---|---|
 | `sample_source.md` | 合成的短文本样本（不是论文），用于在无 PDF、无模型的情况下跑通链路 |
 | `case.example.json` | 最小 `case.json`：`case_id` + `language` + `task` + `output_contract.fields` |
-| `translations.example.json` | 逐段译文的最小格式（`pid -> 译文`），对应 `sample_source.md` 的 10 个单元 |
-| `glossary.example.json` | 锁定术语表的最小格式（`en -> zh`，`locked: true`） |
-| `result.example.json` | 上述输入跑完整流程得到的 `result.json`（示例输出，可直接对照字段） |
-| `bilingual.example.md` | 同一次运行产出的段落级双语对照件 |
-| `comparison.example.json` | `compare.py` 的输出格式（基线 vs Skill 的指标差值） |
 
-## 复现这组示例
+## 怎么跑
 
 ```bash
 SKILL_DIR=/path/to/paper-translate
 WORK=/tmp/demo; mkdir -p "$WORK"
-
 python3 "$SKILL_DIR/scripts/extract.py" --text "$SKILL_DIR/examples/sample_source.md" \
         --case "$SKILL_DIR/examples/case.example.json" --out "$WORK"
-cp "$SKILL_DIR/examples/translations.example.json" "$WORK/translations.json"
-cp "$SKILL_DIR/examples/glossary.example.json"     "$WORK/glossary.json"
+python3 "$SKILL_DIR/scripts/glossary.py" --work "$WORK"
+# 按 SKILL.md 第 5 节格式写 $WORK/glossary.json 与 $WORK/translations.json
 python3 "$SKILL_DIR/scripts/verify.py"   --work "$WORK"
 python3 "$SKILL_DIR/scripts/assemble.py" --work "$WORK" \
         --case "$SKILL_DIR/examples/case.example.json" --out "$WORK/out"
-cat "$WORK/out/result.json" | head -40
 ```
 
-最后一次运行结果：`coverage=1.0`、`number_preservation=1.0`、`citation_preservation=1.0`、
-`term_consistency=1.0`、`errors=0`、`case_status=complete`。
+## 示意输出（示例，截断）
+
+```json
+{"case_id": "example-001", "status": "ok", "case_status": "complete",
+ "translation": {"text": "[U0003] 1 引言\n\n[U0004] 阅读科学论文时……", "target_language": "zh"},
+ "bilingual_pairs": [{"pid": "U0004", "kind": "body", "pages": [1],
+                      "locator": "p.1 col=full bbox=[…]",
+                      "source": "Reading a scientific paper requires…",
+                      "target": "阅读科学论文时……",
+                      "translation_notes": ["术语按锁定表"]}],
+ "verification": {"coverage_rate": 1.0, "number_preservation_rate": 1.0,
+                  "term_consistency_rate": 1.0, "errors": 0},
+ "verification_items": [{"pid": "U0004", "type": "number", "source": "41",
+                         "status": "pass", "target_excerpt": "41 个数字中的 41 个"}]}
+```

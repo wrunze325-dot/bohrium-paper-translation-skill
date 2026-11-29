@@ -38,14 +38,12 @@ scripts/compare.py             增益度量：同一原文、同一核验器，�
 scripts/selftest.py            自测：无 PDF、无模型跑通全链路，并验证核验器能抓到注入的缺陷
 scripts/run_all.py             一条命令跑完 抽取→术语→核验→组装；无译文时也写出诚实的 partial 结果
 scripts/healthcheck.py         运行环境体检：输入清单、PDF 后端/OCR 可用性、脚本齐备性
-run.py                         包根入口，等价于 scripts/run_all.py（给自动化调用方用）
-requirements.txt               依赖声明：pymupdf / pdfplumber / pypdf 任一即可（最好全装）
 resources/glossary_seed_zh.json 跨学科种子术语表（148 条；只在原文出现时启用）
 examples/                      最小输入、最小调用与示例输出（均标注为示例）
 docs/USAGE.md                  操作手册：逐步命令、批处理协议、修复循环、时间预算
 docs/QA.md                     核验口径：每条检查项判定规则与已知误报
 docs/SELFTEST.md               自测与基线对照结果（合成样本 + 公开论文，均为自测，不是赛题案例结果）
-tests/selftest_report.json     selftest.py 的最近一次机器可读结果
+(本包**不携带**任何预生成结果、示例结果文件或正式测试输出；自测报告写到工作目录)
 ```
 
 ## 3. 快速路径（5 条命令）
@@ -78,7 +76,7 @@ python3 "$SKILL_DIR/scripts/assemble.py" --work "$WORK" --case /input/case.json 
 
 ```bash
 python3 /skills/weekly-skill/scripts/healthcheck.py --input /input   # 输入清单 + PDF 后端可用性
-python3 /skills/weekly-skill/run.py --input /input --work /app/work --out /app/output
+python3 /skills/weekly-skill/scripts/run_all.py --input /input --work /app/work --out /app/output
 # 它会做：抽取 → 术语 → （有译文才核验）→ 组装，并保证 /app/output/result.json 一定存在
 # 之后按第 3 步翻译、再跑 verify/assemble 覆盖成完整结果
 ```
@@ -241,7 +239,7 @@ python3 /skills/weekly-skill/run.py --input /input --work /app/work --out /app/o
 | 增益可验证性（5） | `compare.py` 同核验器基线对照；`docs/SELFTEST.md` 记录方法与数字 | 运行 `scripts/compare.py`，产出 `comparison.json/.md` |
 | 新增能力（5） | 术语表强制约束与全篇回填、跨页段落接续、段落级对齐、公式/引用保护、译文自检清单 | `units[].merge_note`、`glossary`、`verification_items`、`verify_report.md` |
 | 方法改进（5） | 分段策略、上下文携带、数字公式回填、自检规则都在脚本里可执行（不是提示词） | `scripts/verify.py` 的 10 类检查 + `docs/QA.md` 口径 |
-| 创新证据（5） | 缺陷注入自测（核验器能抓错）+ 版式鲁棒性记录 | `tests/selftest_report.json`、`docs/SELFTEST.md` |
+| 创新证据（5） | 缺陷注入自测（核验器能抓错）+ 版式鲁棒性记录 | 运行 `scripts/selftest.py`（报告落工作目录）、`docs/SELFTEST.md` |
 | 调用与易用性（3） | `SKILL.md` 五条命令 + 最小示例（标注示例） | 本文件 §3、§9、`examples/` |
 | 运行稳定性（4） | 降级链（pymupdf→pdfplumber→pypdf→pdftotext/mutool）+ 失败兜底 result.json | `materials[].backend`、`uncertainties` |
 | 异常处理（3） | 无文字层/扫描件/加密/表格识别失败/合同字段读不懂/材料缺失 各有明确行为 | 本文件 §8 表 |
@@ -320,7 +318,7 @@ python3 "$SKILL_DIR/scripts/assemble.py" --work /tmp/demo \
         --case examples/case.example.json --out /tmp/demo/out
 ```
 
-示意输出（截断，完整示例见 `examples/result.example.json`）：
+示意输出（截断；完整结构见 §6 字段表。包内不携带任何预生成结果文件）：
 
 ```json
 {"case_id": "example-001", "status": "ok", "case_status": "complete",
@@ -350,8 +348,9 @@ python3 "$SKILL_DIR/scripts/compare.py" --work "$WORK" \
 
 - Python 3.9+（评测镜像自带 `scientific-python`）；PDF 后端按 `pymupdf` → `pdfplumber` → `pypdf` 三级降级，
   后端不同会影响 bbox 精度，结果里 `materials[].backend` 如实记录。
-- 依赖声明在包根 `requirements.txt`：`pymupdf` / `pdfplumber` / `pypdf` **任一**即可（建议全装，
-  先装 pymupdf 与 pdfplumber）。安装：`pip install -r requirements.txt`。
+- PDF 后端：`pymupdf` / `pdfplumber` / `pypdf` **任一**即可（镜像里通常已装；若缺，用镜像自带
+  `pdftotext`/`mutool` 兜底）。本包**不放 requirements.txt**（评测沙箱无外网，声明依赖反而可能让
+  安装步骤失败）；需要补装时由使用者执行 `pip install pymupdf pdfplumber`。
 - 可选：`tesseract` + `pytesseract`（仅扫描页 OCR）；没有任何 Python PDF 库时，会用镜像自带的
   `pdftotext` / `mutool` 兜底（缺 bbox，会在 `materials[].backend` 与 `uncertainties` 里标注）。
 - 先跑 `scripts/healthcheck.py` 看后端可用性，避免把预算花在"库缺失"上。

@@ -220,7 +220,7 @@ def finish(checks, work, args, tmp):
     report = {'schema': 'paper-translate/selftest/v1', 'checks': len(checks),
               'passed': passed, 'failed': len(checks) - passed, 'ok': passed == len(checks),
               'results': checks, 'work_dir': None if tmp else work}
-    target = os.path.join(SKILL, 'tests')
+    target = work
     os.makedirs(target, exist_ok=True)
     with open(os.path.join(target, 'selftest_report.json'), 'w', encoding='utf-8') as fh:
         json.dump(report, fh, ensure_ascii=False, indent=1)

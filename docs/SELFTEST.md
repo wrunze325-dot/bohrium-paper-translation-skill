@@ -10,7 +10,7 @@
 
 ## 1. 确定性自测（无 PDF、无模型）
 
-`python3 scripts/selftest.py` → **23/23 通过**（机器可读结果：`tests/selftest_report.json`）。
+`python3 scripts/selftest.py` → **23/23 通过**（机器可读结果写到工作目录 `selftest_report.json`）。
 
 覆盖的检查：
 
