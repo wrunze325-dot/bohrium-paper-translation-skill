@@ -1,186 +1,147 @@
 ---
-name: paper-translate-audited
-description: "将科研论文翻译成可逐段复核的双语结果，并实际运行内嵌核验程序检查源范围、漏段、数字单位、公式、引用、交叉引用、术语、关系复核和问答证据。用于文献翻译、论文翻译、长文分段翻译、术语一致、双语对照、译文核验、translate this paper、bilingual translation；不用于只摘要、审稿或文学润色。"
+name: paper-translate
+description: "把科研论文译成可逐段复核的中文双语对照，并完成基于论文的问答、证据提取、知识结构化；实际运行内嵌确定性程序检查真实材料、段落、术语、数字单位、公式、引用、否定关系与答案证据。用于文献翻译、论文翻译、长文分段、术语一致、bilingual translation、论文问答和证据定位；不用于只摘要、审稿或文学润色。"
 ---
 
-# paper-translate-audited：单文件、可执行核验的科研文献翻译
+# paper-translate — 五步翻译主流程 + 可执行确定性核验
 
-本 Skill 交付可回查的逐段译文，而不是只给大意。所有规则与确定性核验器均内嵌于当前文件；Agent 必须提取并实际运行核验器。机械通过不代替语义判断，任何审计 `fail`、硬错误、合同降级或高风险关系未复核都不得写成 `success/complete`。
+**版本：v3.0-bestbase-r1。** 本文件同时包含 Agent 指令和内嵌 Python runtime。目标是完整的逐段翻译、双语对照与可回查答案，不是大意改写。程序通过不等于语义正确；任何审计错误、范围未证实、合同降级或关系漏审都不得写成 `success/complete`。
 
-## 1. 运行契约与完成标准
+## 1. 输入、输出与硬约束
 
-1. 先读 `/input/case.json`、`/input/task.md` 和实际材料。记录非空 `case_id`、原始 `task`、全部 `output_contract` 字段及目标语言；不得依据文件名或领域标签补造论文内容。
-2. 输入在 `/input`，中间文件在 `/app/work`，最终文件在 `/app/output`。最终必须有合法 JSON 的 `/app/output/result.json`，含原 `case_id/task`、原始合同要求的每个字段、运行状态、证据、不确定性和变更记录；正常与应急结果均写 `skill_version: "v2.1-redblue-r2"`。
-3. 900 秒与 64 次模型请求内先落盘部分结果，再按原文顺序补全。不得删除难译段落或只译自报子集来制造覆盖率。
-4. 每个内容段必须有稳定且唯一的 `pid`、原文和真实定位（已有页码、bbox、行号或文本块号）。运行时不会为缺失定位虚构 `p.1`。除 `meta` 外任何 unit 都不得用 `required:false` 排除交付；`title/abstract/heading/body/caption/table/footnote` 一律禁止 `translate:false`；脚注默认必译。任何 `optional_untranslated` 都是阻断完成的错误。
-5. 参考文献条目与纯公式在没有译文时原样回填，并标记 `backfilled:true`；覆盖率按回填后的最终处理结果计算。原样回填不代表正文或脚注可以省略。
-6. 每个实际翻译的必译段至少有一条具体 `translation_notes`；无特殊处理时写“按原文语序直译，无术语或结构调整”。
-7. 若任务或合同要求问答/提取，另写 `answers.json`/`extraction.json`。每项必须有有效 `pid`、与该段一致的 `locator` 和可在该段原文中回查的 `quote`。`not_reported` 可以保留，但必须给出 `search_scope`、证据和不确定性。
-8. 只有最终必译覆盖率为 1、硬错误为 0、所有审计项通过、合同字段均已映射且类型符合、高风险关系均有有效复核时才可 `success/complete`。其他情形为 `partial`；必需输入缺失/损坏或没有可交付内容时为 `failed`。所有异常均尽力原子写 `result.json`，不输出裸 traceback。
+1. 先读 `/input/case.json`、`/input/task.md`（若实际位于 `/input` 根目录则读该处）和实际材料；记录非空 `case_id`、原 `task`、`output_contract`、目标语言和输入问题列表。不得从文件名或领域标签补造内容。
+2. 中间文件写入 `/app/work`，最终结果写入 `/app/output/result.json`。正常与应急结果均带 `skill_version:"v3.0-bestbase-r1"`、原合同字段、状态、证据、不确定性、缺失信息与变更记录。
+3. 启动即写合法 partial checkpoint 和合同字段为 `null` 的诚实 `result.json`，之后原子更新；材料缺失/损坏且无可交付内容为 `failed`，已处理一部分为 `partial`，不得交空目录或裸 traceback。
+4. 每个非空内容单元有唯一 `pid`、原文、`kind`、真实 `locator`。`title/abstract/heading/body/caption/table/footnote` 均必译，禁止 `translate:false`；除 `meta` 外禁止 `required:false`。公式和参考文献可原样回填，正文、结果、图注和脚注不可省略。
+5. 预算为 **900 秒、64 次模型请求、单次回复含推理最多 16384 tokens**。关系复核与 notes 随翻译同批生成，不得一段或一个触发词一次请求。
 
-## 2. 执行流程与中间文件
+## 2. 五步主流程（严格按顺序）
 
-### 第一步：从真实材料建立 `units.json`
+### 第 1 步：真实材料转文本、恢复版面并建立 units
 
-使用环境已有 PDF 工具读取文字层，例如：
+先用 `ls -R /input` 或等价只读列举定位材料。PDF 使用环境已有的 `pdftotext -layout`、PyMuPDF 或其他实际可用提取器；扫描件只在确有 OCR 时识别，否则标限制。恢复双栏阅读顺序，跨页/跨栏续段合并但保留全部物理页；标题、摘要、章节、正文、图注、表格、公式、脚注、参考文献分别成单元。
 
-```bash
-find /input -maxdepth 3 -type f -print
-pdftotext -layout /input/实际论文.pdf /app/work/source_layout.txt
-```
+**材料真实性是完成门槛。** `/app/work/units.json` 是机器真源，`/app/work/units.md` 只是它的同步可读投影，二者必须来自同一结构化数据并在每批增量更新。只有 MD 时必须报可修复的 `units_md_adapter_required`，不得把 MD 当作 runtime 输入。runtime 会从 JSON 生成/校验投影；不要手工维护两套不同事实。
 
-也可用 `pymupdf`、`pdfplumber` 或平台 PDF 工具获得页码、bbox 和文本块。双栏论文按栏分带并恢复阅读顺序；跨页/跨栏断段合并时在 `pages`、`merge_note` 中保留全部位置。扫描件先使用可用 OCR；无法恢复时明确报告，不猜测。
+每个声明材料写 `material_id/path`；runtime 实际打开路径、计算 **SHA256**、运行提取器并绑定物理页数。多材料的 unit/block/evidence 必须带 `material_id`，页码是该材料内的本地页码，不得把两个单页 PDF 当成全局第 1、2 页。纯文本使用空 `pages` 与真实行号/块号 locator。`page` 必须等于 `pages[0]`，locator 中明确的 `p.N` 必须与 `pages` 完全一致。
+
+`raw_source_text` 与 `source_blocks.json` 至少一种覆盖实际提取全文，不需要重复保存两套。无 blocks 时，所有 unit 原文按顺序规范化后必须等于 raw，且 raw 必须等于实际材料提取文本；有 blocks 时，纳入块与 units 对账，纳入/排除块按顺序覆盖实际全文。一个非 meta PID 只能归属一个纳入块。
+
+排除块只能是可审计的空白页或短重复页眉/页脚，必须有材料、当地页码、原文片段和具体理由；`skip`、任意正文/结果/图注/脚注排除均失败。示意结构（仅为接口示例）：
 
 ```json
-{
-  "raw_source_text": "Original title\n\nThe complete source paragraph.",
-  "materials": [{"path": "/input/paper.pdf", "pages": 1}],
-  "units": [
-    {"pid": "U0001", "kind": "title", "section": "", "page": 1,
-     "pages": [1], "locator": "p.1 bbox=[10,20,300,45]",
-     "source": "Original title", "source_block_ids": ["B001"]},
-    {"pid": "U0002", "kind": "body", "section": "Results", "page": 1,
-     "pages": [1], "locator": "p.1 bbox=[10,60,300,120]",
-     "source": "The complete source paragraph.", "source_block_ids": ["B001"]}
-  ]
-}
+{"materials":[{"material_id":"M1","path":"/input/paper.pdf"}],
+ "units":[{"pid":"P001","material_id":"M1","kind":"body","page":1,"pages":[1],
+ "locator":"p.1 bbox=[10,60,300,120]","source":"The complete source paragraph.",
+ "source_block_ids":["B001"]}]}
 ```
 
-`kind` 使用 `title/abstract/heading/body/caption/table/formula/footnote/reference/meta`。除 `meta` 外默认纳入交付；`reference/formula/meta` 默认不翻译，其中参考文献和纯公式无译文时回填。表格至少包含题注、全部表头和单元格文本。
+### 第 2 步：建立并锁定术语表
 
-**源范围对账：**Agent 必须保存本次声称处理材料的完整 `units_doc.raw_source_text` 和/或 `/app/work/source_blocks.json`；这是强制证据要求，不是可省略的优化。只要 `case` 或 `units_doc` 声明了科研 `materials`，至少一种证据必须经程序验证，否则报 `source_scope_unverified`，即使译文其他项目通过也不能完成。无 source blocks 时，所有 `units.source` 按顺序规范化拼接后必须完整覆盖 `raw_source_text`，不能仅保存已选段。若一个源块拆成多个 PID，可在每个 unit 写 `source_block_ids`，并提供 source blocks：
+通读全文提取约 10–40 条承担概念角色、重复出现或容易漂移的术语。若输入提供 `glossary/terms/terminology` 或 `glossary*.json|csv|tsv|txt`，其译名优先且不得擅改。一条原文术语只锁定一个目标译名；人名、机构、仪器型号、架构专名可用 `en==zh` 锁定保留。写入 `/app/work/glossary.json`：
 
 ```json
-{"blocks": [
-  {"block_id": "B001", "text": "Original title\n\nThe complete source paragraph.",
-   "pages": [1]},
-  {"block_id": "B002", "text": "Publisher running header", "pages": [2],
-   "excluded": true, "exclusion_reason": "仅重复页眉，无论文内容"}
-]}
+{"terms":[{"en":"attention mechanism","zh":"注意力机制","locked":true},
+          {"en":"Transformer","zh":"Transformer","locked":true,"note":"专名不译"}]}
 ```
 
-`block_id` 必须唯一；每个非 `meta` unit 最多归属一个纳入块，禁止同一 PID 跨块重复记账。纳入块的全部关联 unit 按顺序覆盖块文本，且块 `pages` 必须与关联 unit 的 `pages` 并集完全一致；排除块必须给具体 `exclusion_reason`，不得关联 unit。同时提供 raw text 与 blocks 时，先验证全部纳入块和排除块按顺序完整覆盖 raw text，再验证纳入块与 units；合法排除的页眉等文本不要求 units 覆盖。若 `case.materials` 声明的 PDF 页数大于 units 覆盖页数，需用 source blocks 的页码覆盖与排除原因说明其余页面，否则报 `source_scope_unverified`。
+非法 JSON/条目不得当成空表。术语按每段实际出现次数核验，同一术语不能在标题、摘要、正文、图注和结论中换名。
 
-### 第二步：建立并锁定 `glossary.json`
+### 第 3 步：8–12 段自适应 token 分批翻译并逐批落盘
 
-优先采用输入提供的术语表，不能擅改给定译名。否则选取承担概念角色或容易漂移的术语。一条原文术语只锁定一个目标译名；人名、机构、仪器型号和专名可保留原文。
+按 `pid` 顺序，每批 **8–12 段**，通常约 1200–2500 源词；根据源文、译文、notes、关系记录和推理的总 token 自适应缩量。公式/表格密集或长句批次降到约 **800–1500 源词**，不得逼近 16384-token 单次回复上限。每批携带锁定术语表和上一批最后 1–2 句已定译文，不另起逐段请求。
 
-```json
-{"terms": [{"en": "attention mechanism", "zh": "注意力机制", "locked": true},
-           {"en": "Transformer", "zh": "Transformer", "locked": true, "note": "专名不译"}]}
-```
+七条保留规则写死：术语唯一；数字及其多重集合不变；数值与单位绑定且不得错误换算；数值/作者—年份引用保留；`Fig./Table/Eq./Section/Appendix` 编号和类型保留；公式不多不少；否定、限定、条件、因果、让步及段落边界不变。单位翻译允许等价形式，如 `5 ms → 5 毫秒`，但 `ms→秒、Pa→V、W→J` 必须拦截。不要把冠词 `A` 或“聚焦/天然”等汉字子串当单位。
 
-术语按每段实际出现次数核验；同段出现两次只译一次会失败。非法 JSON 或非法条目是错误，不会被当成空术语表。
+每批同时写：
 
-### 第三步：逐批翻译并保存 `translations.json`
+- `translations.json`：最终译文、`notes`、`uncertainty`、`back_refs`；notes 只能是非空字符串或非空字符串数组，无特殊处理填“按原文语序直译，无术语或结构调整”；
+- `relation_reviews.json`：本批每个否定/限定/条件/因果/让步 occurrence 一条具体记录；
+- 当前 `units.json` 与同步 `units.md`、checkpoint 和原子 partial result。每批结束立即提取并运行第 5 步的 runtime，而非等全文结束。
 
-按 `pid` 顺序处理，每批约 8–12 段或 1200–2500 源词。数字按多重集合保留；SI/常用科研单位及其中文别名按规范单位比较（如 `ms`=`毫秒`、`s`=`秒`、`Pa`=`帕`、`V`=`伏`），不同单位不得互换；比较符不得改值或漏失。源、译公式分别规范化后按多重集合比较，新增、扩展或删减公式均失败。`Fig. 2`、`Table 3`、`Eq. (4)` 分别译为“图 2”“表 3”“式 (4)”，标签类型与完整编号均不变；支持 `Figures/Figs/Tables/Equations/Eqs/Sections/Appendices` 的复数后续编号及 `Appendix A` 等独立字母编号。数值引用可等价调整空白和连字符，如 `[1, 2]`→`[1,2]`、`[1–3]`→`[1-3]`；作者—年份引用保留原作者姓氏和年份，`et al.` 可译为“等”。
+关系记录中的 `source_span/target_span` 必须是该 PID 的真实非空子串，`reviewed:true`、`verdict:"pass"`。按 **source occurrence 唯一定位**：优先给 `source_start/source_end`，重复精确 span 也可给零基 `source_occurrence`；一条记录只覆盖一个触发 occurrence，并对应一个目标子句。不能用一个 `not` 清除两个否定。否定目标可为“不/未/没有/并未/缺乏/缺少/未能”等等价表达，但 Agent 仍须核对对象、谓词、条件与辖域；`No. 2 → 2号` 不是否定。
 
-```json
-{"translations": [
-  {"pid": "U0002", "translation": "完整的源段落。",
-   "notes": ["按原文直译；数字、单位和引用原样保留"],
-   "uncertainty": "低", "back_refs": []}
-]}
-```
+### 第 4 步：逐段核验与局部修复（最多两轮）
 
-也接受 `{"U0002": "译文"}` 的输入形式，但它没有译法依据，不能达到 `complete`。每批结束立即保存并重跑核验。
+把结果写 `/app/work/verify.md`，并实际查看 runtime 的 `verification_items/error_log`。以下任一失败都阻塞 complete：覆盖/PID、真实材料范围、页码定位、数字/单位/比较符、公式、引用、交叉引用、术语次数、目标语言、过短译文、notes、逐 occurrence 关系复核、问答/提取证据和合同类型。
 
-### 第四步：为高风险关系写具体复核记录
+- 所有实际翻译的短标题、长标题、摘要、章节、正文、图注、表格、脚注都检查目标语言；只有锁定的 `en==zh` 专名可完整保留。公式和参考文献回填豁免。
+- **只修改报错 PID 的那句/那段**，不全文重写；修完重跑。关系与 notes 已在第 3 步随批生成，不新增逐关系调用。
+- 无检查项的 preservation/review rate 为 `null`。机械检查不能证明指代、因果或答案语义正确，最终 Agent 仍须逐项对照源/目标子句和 quote。
 
-否定、限定、条件、因果和让步等关系必须在 `/app/work/relation_reviews.json` 中逐段复核。`relation` 使用 `negation/restriction/conditional/causal/concession`；`pid`、`relation` 必须先验证为非空字符串。`source_span` 和 `target_span` 必须分别是该 PID 原文与最终译文的真实非空子串，且源 span 覆盖对应触发词。ASCII 与 Unicode 的 `n't`/`n’t` 收缩否定均纳入检测。显式否定源 span 的 pass 记录，其 target span 还必须含合理否定表达（如“不/未/没有/并未”或 `not/no/n't/n’t`），不能用“提高了准确率”之类肯定表述通过。只有 `reviewed:true`、`verdict:"pass"` 的具体记录才能解除该项阻塞。
+### 第 5 步：逐题问答、组装合同并实际运行 runtime
 
-```json
-{"reviews": [
-  {"pid": "U0002", "relation": "negation",
-   "source_span": "does not improve accuracy",
-   "target_span": "并未提高准确率",
-   "reviewed": true, "verdict": "pass",
-   "note": "已核对否定对象与谓语"}
-]}
-```
+若任务/合同要求问答或提取，另写 `answers.json`/`extraction.json`。普通答案和 `not_reported` 均可用非空 `evidence[]`，runtime 逐项检查 `pid/locator/quote`；也兼容单条顶层证据。quote 必须是对应 unit 原文子串，locator 必须完全一致。`not_reported` 另需具体非空 `search_scope` 和 `uncertainty`，不得编造未报告结论。
 
-自检或生成一条虚构记录并不等于复核；Agent 必须实际对照两侧 span。大段英文残留、过短译文、缺 notes 和术语次数不符均为错误；英文残留检查前会 mask `en==zh` 的锁定原文保留术语，因此机构等专名可合法保留，普通英文段落仍不能借此绕过。
+按输入 `questions/question_list` 建立 `question_id`；任务中明确的 `Q1/Q2` 也构成问题列表。每题恰好一个答案、证据和状态，缺题、重题、未知 ID 不得 complete。extraction 除证据元数据外至少一个非空业务字段。
 
-### 第五步：为问答/提取保留可回查证据
+合同映射先精确名，再使用两版别名并集：`translation/译文`，`bilingual_pairs/bilingual/对照/段落/双语对照`，`glossary/术语表`，`verification/核验/核验指标`，`evidence/依据`，`answer/问答` 等。`fields/properties/required` 的声明取并集并合并同名 property spec；如合同声明 `translation.type=string`，最终必须是真正字符串。未知字段写 `null + missing_information + partial`，禁止模糊猜字段。
 
-普通答案示例：
-
-```json
-{"answers": [{"answer": "准确率为 28.4 BLEU。", "pid": "U0002",
-  "locator": "p.1 bbox=[10,60,300,120]", "quote": "accuracy was 28.4 BLEU"}]}
-```
-
-合法未报告示例（quote 用来证明所检索的材料范围，而不是编造未报告结论）：
-
-```json
-{"answers": [{"answer": "not_reported", "status": "not_reported",
-  "pid": "U0002", "locator": "p.1 bbox=[10,60,300,120]",
-  "quote": "The complete source paragraph.",
-  "search_scope": "已检索全文 U0001–U0002 的结果、表格与补充材料",
-  "uncertainty": "材料未报告该指标，不能推断数值"}]}
-```
-
-`extraction.json` 使用同样的证据规则。`not_reported.search_scope` 若用列表，每个元素都必须是具体非空字符串；空字符串不能充当检索范围。extraction 除 `status/search_scope/uncertainty/pid/locator/quote/evidence` 等元数据外，至少要有一个非空业务字段。任务或合同要求答案却缺失、为空、无证据或证据不能回查时不得完成。
-
-### 第六步：提取并实际运行内嵌程序
+从当前已安装 SKILL **重新 `rindex` 提取、编译并实际运行**（不可使用其他目录的旧副本）：
 
 ```bash
 python3 - <<'PY'
 from pathlib import Path
+import py_compile
 skill = Path('/skills/weekly-skill/SKILL.md').read_text(encoding='utf-8')
 start = skill.rindex('# BEGIN PAPER_TRANSLATE_RUNTIME')
 end = skill.index('# END PAPER_TRANSLATE_RUNTIME', start)
-Path('/app/work/paper_translate_runtime.py').write_text(
-    skill[start:end], encoding='utf-8')
+out = Path('/app/work/paper_translate_runtime.py')
+out.write_text(skill[start:end], encoding='utf-8')
+py_compile.compile(str(out), doraise=True)
 PY
 python3 /app/work/paper_translate_runtime.py \
   --work /app/work --case /input/case.json --out /app/output
 ```
 
-程序退出码 0 只表示已尽力生成结果，不代表内容完整。必须查看 `verification.errors`、`verification_items`、`coverage_rate`、`case_status`、`source_scope` 和 `output_contract.unmapped_fields`。
+程序退出码 0 只表示已尽力写结果。必须查看 `case_status/status/run_status`、`verification.errors`、`source_scope.materials`（实际路径、SHA256、提取器、物理页数）、`output_contract.unmapped_fields` 和 checkpoint。同步产出 `bilingual.md/glossary.csv/result.md`。最终只有覆盖率 1、错误 0、审计全过、材料真实、逐题完整、合同类型符合时才为 `success/complete`。
 
-### 第七步：按错误定位修复并重跑
+## 3. 900 秒 / 64 请求的强制分配
 
-优先修复必需输入、重复/未知 PID、源范围、空译文，再修复数字/单位/比较符、公式、引用、交叉引用、术语、英文残留、notes、关系复核和问答证据。只改对应 PID，不重写整篇。无检查项的 preservation/review rate 为 `null`，不是虚假的 1。
+- **0–120 秒**：材料清单、units JSON/MD、partial checkpoint 和首批；不得先长时间规划而不落盘。
+- **120–620 秒**：顺序翻译，最多 **40–44 次**请求；关系与 notes 随批生成，QA/提取合并且最多 **6 次**。
+- **620–820 秒**：定点修复最多 **8 次**；始终保留至少 **4 请求和 60–80 秒**做最终 runtime、合同及状态检查。
+- 到 **700 秒或 52 请求**停止开新批，优先保证已处理范围证据完整并诚实 partial。任何时刻原子更新 result。
+- 第 1、2、4、5 步的文件操作和程序核验不冒充模型请求；runtime 的 `effort` 只报告 `assembler_runtime_seconds`，不冒充全流程耗时。
 
-收工时检查：
+## 4. 异常处理表
 
-- `result.json.case_id/task` 与输入一致，合同字段全部存在且类型正确；无法映射的字段为 `null` 且状态降级；
-- `translation` 在合同声明 `type:string` 时是真正字符串；`status/run_status` 与 `case_status` 按各自状态域最终一致；
-- `bilingual_pairs` 的每个必译段有最终译文、真实定位与译法依据，回填段有明确标记；
-- `checkpoint.json` 和 `result.checkpoint` 含 `completed_pids/missing_pids/next_pid`；
-- `bilingual.md`、`glossary.csv`、`result.md` 与 JSON 同步生成；`effort` 仅报告 `assembler_runtime_seconds`，不冒充全流程耗时。
+| 情况 | 必须行为 |
+|---|---|
+| 无文字层/扫描模糊 | 有真实 OCR 才识别并记来源/置信度；否则 failed 或具体 partial，不猜字 |
+| 公式/表格为图片 | 标位置和 `[公式/表格为图片，未翻译]`，其余正文照译 |
+| 参考文献解析失败 | 保留原格式与引用标记，只译可见说明文字 |
+| 原文残缺/混杂 | 照译可见部分，在 uncertainties 写 PID、范围、原因 |
+| 材料路径不存在/哈希或页数不符 | 不得 complete；保留实际错误，不用自报 raw 绕过 |
+| 正文/results/caption/footnote 被排除 | 拒绝排除并修复，不得缩小声称范围 |
+| 合同未知或类型不合 | `null + missing_information + partial`，不编值 |
+| 畸形 JSON/PID/review/unit_pids | 转为具体验证错误，合法 JSON 应急结果，不输出裸 traceback |
+| Python 不可用 | 手工保留同样的诚实结果并降 partial，注明“内嵌程序未运行” |
+| 超长/预算将尽 | 停止新批，保存已完成范围、missing_pids/next_pid 和具体限制 |
 
-## 3. 异常与边界
+## 5. 最小接口示例与边界
 
-缺失与非法 JSON 分别报告；顶层 case 必须是对象，units 可使用 `{"units":[...]}` 或遗留列表形式，但内容和 PID 必须合法。复杂合并单元格、正文绕图、竖排、图内文字和 OCR 低置信度可能需要人工处理。机械核验能证明所声明范围的覆盖与标记保真，不能证明完整语义等价；高风险复核记录仍依赖真实人工/Agent 对照。若 Python 不可用，仍须手工生成同样的 `result.json`，状态降为 `partial`，注明“内嵌程序未运行”。
+合成示例（不是正式案例答案）：源句 `The attention mechanism achieves 28.4 BLEU [12].`，锁定 `attention mechanism → 注意力机制`，译为 `该注意力机制取得了 28.4 BLEU [12]。`，notes 写“采用锁定术语；数值与引用原样保留”，并提供真实 unit locator/quote。此例仅演示接口。
 
-## 4. 最小示例（合成输入，不是赛题答案）
+已知边界：复杂合并单元格、正文绕图、竖排、低质量 OCR 和图内文字可能需要人工接管；runtime 证明声明范围覆盖、真实材料绑定和标记保真，不证明完整语义等价。是否实际执行 runtime 仍须由 Agent trace 证明；仅直接运行 Python 的本地回归不等于真实 Agent 端到端验证。
 
-输入 `The attention mechanism achieves 28.4 BLEU [12].`，建立带真实 locator 的 U0001，锁定 `attention mechanism → 注意力机制`，译为“该注意力机制取得了 28.4 BLEU [12]。”，notes 写“采用锁定术语；数值、单位与引用标记原样保留”。该段数字、单位、引用和术语审计应通过。此例只演示接口，不代表正式案例成绩。
-
-## 5. 本地验证与版本
-
-本次从本文件实际提取并编译运行时后，合成回归共 73 组：第一轮红队 20 组、蓝队 13 组、额外合法正例 7 组、补充边界断言 10 组，以及第二轮新增攻击 15 组、合法正例与控制 8 组。第二轮新增用例覆盖内容标志绕过、未验证 source scope、跨块重复记账、公式扩展、ASCII/Unicode `n't`、假否定复核、空检索范围、空提取、单位替换、复数/字母交叉引用、非法 review PID，并验证锁定专名、`ms→毫秒`、正确收缩否定复核、`Figures 2 and 3`、`Appendix A`、raw source 加合法排除块和小写 `study (2020)`。所有声明材料的第二轮合法样例均提供程序验证通过的 raw/source blocks；合法空格/连字符引用、作者—年份引用、纯公式/参考文献回填、证据充分的 `not_reported`、source block 正常合并与有理排除均通过。攻击与未复核高风险样例均降级，合法控制保持成功，`runtime_internal_error=0`。这些结果只证明合成样本上的程序行为，不代表正式赛题成绩。
-
-版本：v2.1-redblue-r2（2026-12-01）。
-
-## 6. 内嵌运行时
+## 6. 内嵌确定性 runtime
 
 ```python
 # BEGIN PAPER_TRANSLATE_RUNTIME
 import argparse
 import csv
+import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 import unicodedata
 from collections import Counter, defaultdict
 
-SKILL_VERSION = 'v2.1-redblue-r2'
+SKILL_VERSION = 'v3.0-bestbase-r1'
 CONTENT_KINDS = {'title', 'abstract', 'heading', 'body', 'caption', 'table', 'footnote'}
 ALL_KINDS = CONTENT_KINDS | {'formula', 'reference', 'meta'}
 BACKFILL_KINDS = {'formula', 'reference'}
@@ -206,14 +167,24 @@ FORMULA = re.compile(
     r'\s*=\s*(?:\\[A-Za-z]+|[A-Za-z0-9_^{}.]+)'
     r'(?:\s*[-+*/^]\s*(?:\\[A-Za-z]+|[A-Za-z0-9_^{}]+))*)')
 COMPARISON = re.compile(r'<=|>=|≤|≥|≠|≈|<|>|=')
-UNIT = re.compile(
-    r'(?<![A-Za-z_])(?:mg/kg|ug/kg|µg/kg|μg/kg|毫秒|毫秒级|帕斯卡|伏特|安培|瓦特|焦耳|牛顿|开尔文|'
+# Units are recognized only when attached to a numeric/quantity phrase.  This avoids
+# treating the article "A" or Chinese substrings such as 聚焦/天然 as units.
+UNIT_TOKEN = (
+    r'mg/kg|ug/kg|µg/kg|μg/kg|毫秒级|毫秒|帕斯卡|伏特|安培|瓦特|焦耳|牛顿|开尔文|'
     r'摄氏度|千克|公斤|毫克|微克|毫升|微升|千米|公里|厘米|毫米|纳米|赫兹|分钟|小时|'
     r'mM|µM|μM|uM|ms|us|µs|μs|ns|kg|mg|ug|µg|μg|ng|mL|µL|μL|uL|'
-    r'kHz|MHz|GHz|Hz|km|cm|mm|nm|Pa|BLEU|ROUGE|F1|mol|molar|min|day|days|'
-    r'h|s|g|L|m|K|V|A|W|J|N|°C|℃|%|％|帕|伏|安|瓦|焦|牛|开|秒|米|克|升|天|日)(?![A-Za-z0-9_])')
+    r'kHz|MHz|GHz|Hz|km|cm|mm|nm|Pa|mol|molar|min|days?|'
+    r'h|s|g|L|m|K|V|A|W|J|N|°C|℃|%|％|帕|伏|安|瓦|焦|牛|开|秒|米|克|升|天|日'
+)
+QUANTITY_PREFIX = (
+    r'(?<![\w])[-+−]?(?:\d[\d,]*(?:\.\d+)?(?:[eE][-+]?\d+)?|'
+    r'one|two|three|four|five|six|seven|eight|nine|ten|several|few|many|'
+    r'[零一二两三四五六七八九十百千万数多几]+)\s*'
+)
+QUANTIFIED_UNIT = re.compile(rf'{QUANTITY_PREFIX}({UNIT_TOKEN})(?![A-Za-z0-9_])', re.I)
+METRIC_UNIT = re.compile(r'(?<![A-Za-z0-9_])(BLEU|ROUGE|F1)(?![A-Za-z0-9_])')
 NEGATION_TARGET = re.compile(
-    r"(?:不|未|没|无|非|莫|勿|否|毫无|绝不|\b(?:not|no|never|none|neither|nor|cannot|without|"
+    r"(?:不|未|没|无|非|莫|勿|否|毫无|绝不|缺乏|缺少|未能|\b(?:not|no|never|none|neither|nor|cannot|without|"
     r"fail(?:s|ed)?|lack(?:s|ing)?)\b|\b[A-Za-z]+n['’]t\b)", re.I)
 ENGLISH_RUN = re.compile(r'\b[A-Za-z]+(?:\s+[A-Za-z]+){5,}\b')
 RELATION_PATTERNS = [
@@ -230,9 +201,9 @@ FATAL_KINDS = {
 }
 ALIASES = {
     'translation': {'translation', 'translated_text', 'target_text', 'translation_text', '译文'},
-    'bilingual_pairs': {'bilingual_pairs', 'bilingual_paragraphs', 'paragraphs', 'alignment', 'segments', '双语对照'},
+    'bilingual_pairs': {'bilingual_pairs', 'bilingual_paragraphs', 'bilingual', 'paragraphs', 'alignment', 'segments', '双语对照', '对照', '段落'},
     'glossary': {'glossary', 'terms', 'terminology', 'term_table', '术语表'},
-    'verification': {'verification', 'stats', 'metrics', 'quality_metrics', '核验指标'},
+    'verification': {'verification', 'stats', 'metrics', 'quality_metrics', '核验指标', '核验'},
     'verification_report': {'verification_report', 'checks', 'audit', 'self_check', '核验报告'},
     'terminology_consistency': {'terminology_consistency', 'terminology_consistency_check', 'term_consistency'},
     'evidence': {'evidence', 'sources', 'locators', 'anchors', '依据', '来源'},
@@ -269,11 +240,17 @@ def read_json(path):
         return None, 'invalid'
 
 
-def as_notes(value):
-    if isinstance(value, list):
-        return [str(x) for x in value if str(x).strip()]
-    if isinstance(value, str) and value.strip():
-        return [value]
+def as_notes(value, issue=None, pid=None):
+    if isinstance(value, str):
+        if value.strip():
+            return [value.strip()]
+    elif isinstance(value, list):
+        valid = bool(value) and all(isinstance(item, str) and item.strip() for item in value)
+        if valid:
+            return [item.strip() for item in value]
+    if value is not None and issue is not None:
+        issue('error', 'translation_notes_invalid', pid,
+              'notes must be a non-empty string or a non-empty array containing only non-empty strings')
     return []
 
 
@@ -297,9 +274,16 @@ def unit_norm(text):
         '升': 'L', '毫升': 'mL', '微升': 'µL', '帕': 'Pa', '帕斯卡': 'Pa',
         '伏': 'V', '伏特': 'V', '安': 'A', '安培': 'A', '瓦': 'W', '瓦特': 'W',
         '焦': 'J', '焦耳': 'J', '牛': 'N', '牛顿': 'N', '开': 'K', '开尔文': 'K',
-        '摄氏度': '°C', '赫兹': 'Hz', '天': 'day', '日': 'day', 'days': 'day',
+        '摄氏度': '°C', '赫兹': 'Hz', '天': 'day', '日': 'day', 'day': 'day', 'days': 'day',
     }
     return aliases.get(value, value)
+
+
+def find_units(text):
+    """Return canonical units only from numeric/quantity contexts."""
+    values = [unit_norm(match.group(1)) for match in QUANTIFIED_UNIT.finditer(text)]
+    values.extend(unit_norm(match.group(1)) for match in METRIC_UNIT.finditer(text))
+    return values
 
 
 def comparison_norm(text):
@@ -445,6 +429,12 @@ def normalize_units(doc, issue):
         if kind in CONTENT_KINDS and not raw_translate:
             issue('error', 'invalid_translate_override', pid, f'{kind} cannot set translate:false')
             raw_translate = True
+        material_id = row.get('material_id', row.get('material'))
+        if material_id is not None and (not isinstance(material_id, str) or not material_id.strip()):
+            issue('error', 'unit_material_id_invalid', pid, 'material_id must be a non-empty string')
+            material_id = None
+        elif isinstance(material_id, str):
+            material_id = material_id.strip()
         page_value = row.get('page')
         raw_pages = row.get('pages')
         pages = []
@@ -460,6 +450,9 @@ def normalize_units(doc, issue):
         if isinstance(page_value, int) and not isinstance(page_value, bool) and page_value > 0:
             if not pages:
                 pages = [page_value]
+            elif page_value != pages[0]:
+                issue('error', 'unit_page_pages_mismatch', pid,
+                      'page must equal the first entry of pages; conflicting physical locations are not normalized away')
         elif page_value is not None:
             issue('error', 'unit_page_invalid', pid, 'page must be a positive integer or null')
         page = pages[0] if pages else None
@@ -470,13 +463,20 @@ def normalize_units(doc, issue):
             locator = ''
         else:
             locator = locator.strip()
+        locator_pages = [int(value) for value in re.findall(r'(?i)(?<![A-Za-z])p\.\s*(\d+)', locator)]
+        if locator_pages:
+            if not pages or set(locator_pages) != set(pages):
+                issue('error', 'unit_locator_pages_mismatch', pid,
+                      f'locator physical pages {locator_pages} must exactly match pages {pages}')
+        elif pages and re.search(r'(?i)(?<![A-Za-z])p\.\s*\d+', locator):
+            issue('error', 'unit_locator_pages_mismatch', pid, 'locator page could not be parsed')
         block_ids = row.get('source_block_ids', [])
         if not isinstance(block_ids, list) or any(not isinstance(x, str) or not x.strip() for x in block_ids):
             issue('error', 'source_block_ids_invalid', pid, 'source_block_ids must be a list of non-empty strings')
             block_ids = []
         out.append({
             'pid': pid, 'kind': kind, 'section': str(row.get('section') or ''),
-            'page': page, 'pages': pages, 'locator': locator, 'source': source,
+            'material_id': material_id, 'page': page, 'pages': pages, 'locator': locator, 'source': source,
             'required': required, 'translate': raw_translate,
             'merge_note': row.get('merge_note'), 'source_block_ids': list(block_ids),
         })
@@ -515,14 +515,13 @@ def normalize_translations(raw, issue):
             issue('error', 'translation_type_error', pid, 'translation text must be a string')
             text = ''
         notes_value = data.get('notes', data.get('translation_notes'))
-        if notes_value is not None and not isinstance(notes_value, (list, str)):
-            issue('error', 'translation_notes_invalid', pid, 'notes must be a string or list')
+        notes = as_notes(notes_value, issue, pid)
         back_refs = data.get('back_refs', [])
         if not isinstance(back_refs, list):
             issue('error', 'back_refs_invalid', pid, 'back_refs must be a list')
             back_refs = []
         out[pid] = {
-            'text': text, 'notes': as_notes(notes_value),
+            'text': text, 'notes': notes,
             'uncertainty': str(data.get('uncertainty') or ''), 'back_refs': back_refs,
         }
     return out
@@ -565,25 +564,38 @@ def contract_specs(case, issue):
     if not isinstance(contract, dict):
         issue('error', 'contract_invalid', None, 'output_contract must be an object or field list')
         return []
-    declared = contract.get('fields')
     property_map = {}
-    if declared is None and 'properties' in contract:
-        properties = contract.get('properties')
-        if not isinstance(properties, dict):
-            issue('error', 'contract_invalid', None, 'output_contract.properties must be an object')
-            return []
-        declared = list(properties)
-        property_map = {name: value for name, value in properties.items() if isinstance(value, dict)}
-    if declared is None and isinstance(contract.get('required'), list):
-        declared = contract['required']
-    if declared is None:
-        declared = [key for key in contract if key not in {'description', 'type', 'additionalProperties', 'properties'}]
-    if isinstance(declared, dict):
-        property_map = {key: value for key, value in declared.items() if isinstance(value, dict)}
-        declared = list(declared)
-    if not isinstance(declared, list):
-        issue('error', 'contract_invalid', None, 'declared contract fields must be a list or object')
+    properties = contract.get('properties', {})
+    if not isinstance(properties, dict):
+        issue('error', 'contract_invalid', None, 'output_contract.properties must be an object')
         return []
+    property_map = {name: value for name, value in properties.items() if isinstance(value, dict)}
+    declarations = []
+    declared = contract.get('fields')
+    if isinstance(declared, dict):
+        declarations.extend(declared.items())
+        for name, value in declared.items():
+            if isinstance(value, dict):
+                property_map[name] = {**property_map.get(name, {}), **value}
+        declared = list(declared)
+    if declared is not None:
+        if not isinstance(declared, list):
+            issue('error', 'contract_invalid', None, 'declared contract fields must be a list or object')
+            return []
+        declarations = list(declared)
+    required = contract.get('required')
+    if required is not None:
+        if not isinstance(required, list):
+            issue('error', 'contract_invalid', None, 'output_contract.required must be a field list')
+            return []
+        declarations.extend(required)
+    # Properties are declarations too; fields/required/properties form a union and
+    # every declaration inherits its same-named property schema.
+    declarations.extend(list(properties))
+    if not declarations:
+        declarations = [key for key in contract if key not in {
+            'description', 'type', 'additionalProperties', 'properties', 'required', 'fields'}]
+    declared = declarations
     specs, names = [], set()
     for item in declared:
         definition = {}
@@ -712,25 +724,72 @@ def validate_evidence_record(record, key, by_pid, issue, index):
         if not isinstance(quote, str) or not quote.strip() or quote not in unit['source']:
             issue('error', f'{key}_quote_invalid', pid, f'{label}{suffix} quote is not a real substring of the source')
 
+    evidence = record.get('evidence')
+    if evidence is not None:
+        if not isinstance(evidence, list) or not evidence:
+            issue('error', f'{key}_evidence_invalid', record.get('pid'),
+                  f'{label} evidence must be a non-empty list of evidence objects')
+        else:
+            for sub_index, item in enumerate(evidence):
+                check_evidence(item if isinstance(item, dict) else {}, f'.evidence[{sub_index}]')
+    else:
+        check_evidence(record, '')
     if not_reported:
         scope = record.get('search_scope')
         if not ((isinstance(scope, str) and scope.strip()) or
                 (isinstance(scope, list) and scope and all(isinstance(item, str) and item.strip() for item in scope))):
             issue('error', 'not_reported_scope_missing', record.get('pid'),
                   f'{label} needs a concrete search_scope; every list item must be a non-empty string')
-        evidence = record.get('evidence')
-        if evidence is not None:
-            if not isinstance(evidence, list) or not evidence:
-                issue('error', 'not_reported_evidence_missing', record.get('pid'), f'{label} evidence must be non-empty')
-            else:
-                for sub_index, item in enumerate(evidence):
-                    check_evidence(item if isinstance(item, dict) else {}, f'.evidence[{sub_index}]')
-        else:
-            check_evidence(record, '')
-        if not record.get('uncertainty'):
+        if not isinstance(record.get('uncertainty'), str) or not record.get('uncertainty').strip():
             issue('error', 'not_reported_uncertainty_missing', record.get('pid'), f'{label} needs explicit uncertainty')
-    else:
-        check_evidence(record, '')
+
+
+def input_questions(case):
+    """Return stable question ids from an explicit list or unambiguous Qn markers."""
+    containers = [case]
+    if isinstance(case.get('input'), dict):
+        containers.append(case['input'])
+    if isinstance(case.get('task'), dict):
+        containers.append(case['task'])
+    for container in containers:
+        for key in ('questions', 'question_list'):
+            rows = container.get(key)
+            if isinstance(rows, list) and rows:
+                result = []
+                for index, row in enumerate(rows, 1):
+                    qid = row.get('question_id', row.get('id')) if isinstance(row, dict) else None
+                    if qid is None:
+                        qid = f'Q{index}'
+                    result.append(str(qid))
+                return result
+    task = case.get('task')
+    if isinstance(task, str):
+        markers = list(re.finditer(r'(?i)(?<![A-Za-z0-9])Q(\d+)\s*[:：.]?', task))
+        if markers:
+            return [f'Q{match.group(1)}' for match in markers]
+    return []
+
+
+def audit_question_completeness(case, records, issue):
+    questions = input_questions(case)
+    if not questions:
+        return
+    expected = set(questions)
+    seen = Counter()
+    for record in records:
+        qid = record.get('question_id') if isinstance(record, dict) else None
+        if not isinstance(qid, str) or not qid.strip():
+            issue('error', 'answer_question_id_missing', None,
+                  'every answer must carry the question_id from the input question list')
+            continue
+        qid = qid.strip()
+        seen[qid] += 1
+        if qid not in expected:
+            issue('error', 'answer_question_id_unknown', qid, 'answer question_id is not declared by the input')
+    for qid in questions:
+        if seen[qid] != 1:
+            issue('error', 'answer_question_missing' if seen[qid] == 0 else 'answer_question_duplicate', qid,
+                  f'question {qid} requires exactly one answer; found {seen[qid]}')
 
 
 def load_relation_reviews(raw, issue):
@@ -927,6 +986,419 @@ def audit_source_scope(case, units_doc, units, work, issue):
     }
 
 
+def units_md_projection(units):
+    lines = ['# Units — synchronized projection; units.json is authoritative', '']
+    for unit in units:
+        pages = ','.join(str(page) for page in unit['pages']) or '-'
+        source = re.sub(r'\s+', ' ', unit['source']).strip()
+        lines.append(f"{unit['pid']} · {unit['kind']} · {unit.get('material_id') or '-'} · "
+                     f"{pages} · {unit['locator']} · {source}")
+    return '\n'.join(lines) + '\n'
+
+
+def sync_units_md(work, units, issue):
+    if not units:
+        return False
+    projection = units_md_projection(units)
+    path = os.path.join(work, 'units.md')
+    try:
+        if os.path.exists(path):
+            with open(path, encoding='utf-8') as handle:
+                current = handle.read()
+            if current.replace('\r\n', '\n') != projection:
+                issue('error', 'units_md_out_of_sync', None,
+                      'units.md must be regenerated from the current units.json machine truth')
+        with open(path, 'w', encoding='utf-8', newline='\n') as handle:
+            handle.write(projection)
+        return True
+    except (OSError, UnicodeError) as exc:
+        issue('error', 'units_md_projection_failed', None, f'cannot synchronize units.md: {exc}')
+        return False
+
+
+def material_rows(case, units_doc):
+    rows = []
+    for container in (case, units_doc if isinstance(units_doc, dict) else {}):
+        value = container.get('materials', container.get('material', []))
+        if isinstance(value, list):
+            candidates = value
+        elif value:
+            candidates = [value]
+        else:
+            candidates = []
+        for row in candidates:
+            if isinstance(row, str) and row.strip():
+                row = {'path': row}
+            if not isinstance(row, dict):
+                continue
+            normalized = dict(row)
+            path = row.get('path', row.get('file'))
+            key = (row.get('material_id', row.get('id')), path)
+            if not any((old.get('material_id', old.get('id')), old.get('path', old.get('file'))) == key
+                       for old in rows):
+                rows.append(normalized)
+    return rows
+
+
+def extract_actual_material(path):
+    """Open and extract a real local file; return text, physical pages and extractor."""
+    lower = path.lower()
+    if lower.endswith('.pdf'):
+        try:
+            proc = subprocess.run(['pdftotext', '-layout', path, '-'], capture_output=True,
+                                  timeout=60, check=False)
+            if proc.returncode == 0:
+                text = proc.stdout.decode('utf-8', errors='strict')
+                pages = text.split('\f')
+                if pages and not pages[-1].strip():
+                    pages.pop()
+                return text, len(pages), 'pdftotext -layout', None
+            tool_error = f'pdftotext exit {proc.returncode}: ' + proc.stderr.decode('utf-8', errors='replace').strip()
+        except (OSError, subprocess.SubprocessError, UnicodeError) as exc:
+            tool_error = f'pdftotext unavailable/failed: {exc}'
+        try:
+            import fitz
+            with fitz.open(path) as document:
+                pages = [page.get_text('text') for page in document]
+            return '\f'.join(pages) + '\f', len(pages), 'PyMuPDF get_text', None
+        except Exception as exc:
+            return None, None, None, f'{tool_error}; PyMuPDF fallback: {type(exc).__name__}: {exc}'
+    try:
+        with open(path, 'rb') as handle:
+            payload = handle.read()
+        text = payload.decode('utf-8-sig')
+        return text, None, 'UTF-8 text reader', None
+    except (OSError, UnicodeError) as exc:
+        return None, None, None, f'text extraction failed: {type(exc).__name__}: {exc}'
+
+
+def exclusion_is_auditable(text, reason):
+    if not isinstance(reason, str) or len(reason.strip()) < 6 or reason.strip().lower() in {'skip', 'omit', 'exclude'}:
+        return False
+    if re.search(r'(?i)\b(?:results?|abstract|introduction|methods?|discussion|conclusions?|caption|footnote)\b|正文|结果|图注|脚注', text):
+        return False
+    if not normalize_scope(text):
+        return bool(re.search(r'(?i)blank|empty|空白', reason))
+    header = re.search(
+        r'(?i)running\s+(?:header|footer)|page\s+(?:header|footer)|publisher\s+(?:header|footer)|'
+        r'重复.{0,20}(?:页眉|页脚)|出版商页眉|刊头|页眉|页脚', (text or '') + '\n' + reason)
+    return bool(header and len(text) <= 300 and len(normalize_scope(text)) <= 240)
+
+
+def audit_source_scope_v3(case, units_doc, units, work, issue):
+    raw_text = None
+    raw_structure_valid = None
+    if isinstance(units_doc, dict) and 'raw_source_text' in units_doc:
+        raw_text = units_doc.get('raw_source_text')
+        if not isinstance(raw_text, str):
+            issue('error', 'raw_source_text_invalid', None, 'raw_source_text must be a string')
+            raw_structure_valid = False
+            raw_text = None
+
+    declared = material_rows(case, units_doc)
+    materials = []
+    material_by_id = {}
+    for index, row in enumerate(declared, 1):
+        mid = row.get('material_id', row.get('id', f'M{index:03d}'))
+        if not isinstance(mid, str) or not mid.strip():
+            issue('error', 'material_id_invalid', None, 'material_id must be a non-empty string')
+            mid = f'__INVALID_MATERIAL_{index}'
+        mid = mid.strip()
+        if mid in material_by_id:
+            issue('error', 'duplicate_material_id', mid, 'material_id occurs more than once')
+        raw_path = row.get('path', row.get('file'))
+        record = {'material_id': mid, 'path': raw_path, 'sha256': None,
+                  'physical_pages': None, 'extractor': None, 'verified': False}
+        material_by_id[mid] = record
+        materials.append(record)
+        if not isinstance(raw_path, str) or not raw_path.strip():
+            issue('error', 'material_path_missing', mid, 'declared material needs an actual local path')
+            continue
+        path = raw_path.strip()
+        if not os.path.isabs(path):
+            path = os.path.abspath(os.path.join(work, '..', path))
+        path = os.path.abspath(path)
+        record['path'] = path
+        if not os.path.isfile(path):
+            issue('error', 'material_path_missing', mid, f'actual material does not exist or is not a file: {path}')
+            continue
+        try:
+            with open(path, 'rb') as handle:
+                digest = hashlib.sha256(handle.read()).hexdigest()
+            record['sha256'] = digest
+        except OSError as exc:
+            issue('error', 'material_read_failed', mid, f'cannot hash actual material: {exc}')
+            continue
+        declared_hash = row.get('sha256')
+        if declared_hash is not None:
+            if not isinstance(declared_hash, str) or not re.fullmatch(r'[0-9a-fA-F]{64}', declared_hash):
+                issue('error', 'material_sha256_invalid', mid, 'declared sha256 must be 64 hexadecimal characters')
+            elif declared_hash.lower() != digest:
+                issue('error', 'material_sha256_mismatch', mid, 'actual material SHA256 differs from declaration')
+        text, physical_pages, extractor, extract_error = extract_actual_material(path)
+        if extract_error:
+            issue('error', 'material_extraction_failed', mid, extract_error)
+            continue
+        record.update(text=text, physical_pages=physical_pages, extractor=extractor)
+        declared_pages = None
+        for key in ('pages', 'page_count', 'num_pages', 'pdf_pages'):
+            value = row.get(key)
+            if value is not None:
+                if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+                    issue('error', 'material_page_count_invalid', mid, 'declared physical page count must be positive')
+                else:
+                    declared_pages = value
+                break
+        if physical_pages is not None:
+            if declared_pages is not None and declared_pages != physical_pages:
+                issue('error', 'material_page_count_mismatch', mid,
+                      f'declared {declared_pages} pages but extractor found {physical_pages}')
+            record['declared_pages'] = declared_pages
+        record['verified'] = True
+
+    # Bind each unit to one actual material.  A single-material workflow may omit
+    # the repeated id; multi-material workflows cannot use global page numbering.
+    for unit in units:
+        mid = unit.get('material_id')
+        if mid is None and len(materials) == 1:
+            mid = materials[0]['material_id']
+            unit['material_id'] = mid
+        if materials and mid is None:
+            issue('error', 'unit_material_missing', unit['pid'], 'multi-material units need material_id')
+        elif mid is not None and mid not in material_by_id:
+            issue('error', 'unit_material_unknown', unit['pid'], f'unknown material_id: {mid}')
+
+    blocks_raw, blocks_load = read_json(os.path.join(work, 'source_blocks.json'))
+    if blocks_load == 'invalid':
+        issue('error', 'source_blocks_invalid_json', None, 'source_blocks.json is invalid JSON')
+    block_rows = blocks_raw.get('blocks') if isinstance(blocks_raw, dict) else blocks_raw
+    blocks_checked = blocks_raw is not None
+    blocks_valid = blocks_checked
+    blocks = {}
+    included_owner = {}
+    accounted_by_material = defaultdict(set)
+    block_text_by_material = defaultdict(list)
+    by_pid = {unit['pid']: unit for unit in units}
+    unit_order = {unit['pid']: index for index, unit in enumerate(units)}
+    links = defaultdict(list)
+    for unit in units:
+        for block_id in unit['source_block_ids']:
+            links[block_id].append(unit['pid'])
+    linked_units = set()
+    if blocks_checked:
+        if not isinstance(block_rows, list):
+            issue('error', 'source_blocks_invalid_type', None, 'source_blocks must contain a blocks list')
+            block_rows = []
+            blocks_valid = False
+        for index, row in enumerate(block_rows, 1):
+            if not isinstance(row, dict):
+                issue('error', 'source_block_invalid', None, f'block #{index} is not an object')
+                blocks_valid = False
+                continue
+            block_id = row.get('block_id')
+            if not isinstance(block_id, str) or not block_id.strip():
+                issue('error', 'source_block_invalid', None, f'block #{index} lacks a non-empty block_id')
+                blocks_valid = False
+                continue
+            block_id = block_id.strip()
+            if block_id in blocks:
+                issue('error', 'duplicate_source_block_id', block_id, 'duplicate source block_id')
+                blocks_valid = False
+                continue
+            blocks[block_id] = row
+            declared_pids = row.get('unit_pids', [])
+            if not isinstance(declared_pids, list) or any(not isinstance(pid, str) or not pid.strip() for pid in declared_pids):
+                issue('error', 'source_block_pids_invalid', block_id,
+                      'unit_pids must be a list containing only non-empty strings')
+                declared_pids = []
+                blocks_valid = False
+            for pid in declared_pids:
+                if pid not in by_pid:
+                    issue('error', 'source_block_unknown_pid', pid, f'block {block_id} references unknown pid')
+                    blocks_valid = False
+                elif pid not in links[block_id]:
+                    links[block_id].append(pid)
+        for block_id in links:
+            if block_id not in blocks:
+                issue('error', 'source_block_id_unknown', block_id, 'unit references an undeclared source block')
+                blocks_valid = False
+        for block_id, row in blocks.items():
+            excluded = row.get('excluded', row.get('exclude', False))
+            reason = row.get('exclusion_reason')
+            text = row.get('text', row.get('source', row.get('raw_text', '')))
+            mid = row.get('material_id')
+            if mid is None and len(materials) == 1:
+                mid = materials[0]['material_id']
+            if not isinstance(text, str):
+                issue('error', 'source_block_text_missing', block_id, 'block text must be a string')
+                text = ''
+                blocks_valid = False
+            if not isinstance(excluded, bool):
+                issue('error', 'source_block_exclusion_invalid', block_id, 'excluded must be boolean')
+                excluded = False
+                blocks_valid = False
+            pids = sorted(set(links.get(block_id, [])), key=lambda pid: unit_order.get(pid, 10**9))
+            valid = True
+            if excluded:
+                if not exclusion_is_auditable(text, reason):
+                    issue('error', 'source_block_exclusion_forbidden', block_id,
+                          'only blank pages or short, specifically justified running headers/footers may be excluded')
+                    valid = False
+                if pids:
+                    issue('error', 'source_block_exclusion_conflict', block_id, 'excluded block cannot link units')
+                    valid = False
+            else:
+                for pid in pids:
+                    if by_pid[pid]['kind'] == 'meta':
+                        continue
+                    if pid in included_owner and included_owner[pid] != block_id:
+                        issue('error', 'source_block_duplicate_unit', pid, 'non-meta unit is accounted in multiple blocks')
+                        valid = False
+                    else:
+                        included_owner[pid] = block_id
+                if not text.strip():
+                    issue('error', 'source_block_text_missing', block_id, 'included block needs non-empty source text')
+                    valid = False
+                if not pids:
+                    issue('error', 'source_block_uncovered', block_id, 'included block has no linked unit pids')
+                    valid = False
+                else:
+                    combined = ''.join(by_pid[pid]['source'] for pid in pids)
+                    if normalize_scope(combined) != normalize_scope(text):
+                        issue('error', 'source_block_coverage_mismatch', block_id,
+                              'ordered linked unit sources do not fully cover block text')
+                        valid = False
+                    linked_units.update(pids)
+            pages = row.get('pages', [row.get('page')] if row.get('page') is not None else [])
+            if not isinstance(pages, list) or any(not isinstance(page, int) or isinstance(page, bool) or page <= 0 for page in pages):
+                issue('error', 'source_block_pages_invalid', block_id, 'block pages must be positive integers')
+                pages = []
+                valid = False
+            if not excluded and pids:
+                unit_block_pages = {page for pid in pids for page in by_pid[pid]['pages']}
+                if set(pages) != unit_block_pages:
+                    issue('error', 'source_block_pages_mismatch', block_id,
+                          f'block pages {sorted(set(pages))} must equal linked unit pages {sorted(unit_block_pages)}')
+                    valid = False
+                for pid in pids:
+                    if mid is not None and by_pid[pid].get('material_id') != mid:
+                        issue('error', 'source_block_material_mismatch', block_id,
+                              'block and linked units must have the same material_id')
+                        valid = False
+            if materials:
+                if not isinstance(mid, str) or mid not in material_by_id:
+                    issue('error', 'source_block_material_invalid', block_id, 'block needs a valid material_id')
+                    valid = False
+                else:
+                    material = material_by_id[mid]
+                    if material.get('physical_pages') is not None:
+                        if not pages:
+                            issue('error', 'source_block_pages_invalid', block_id, 'PDF block needs local physical pages')
+                            valid = False
+                        for page in pages:
+                            if page > material['physical_pages']:
+                                issue('error', 'source_block_page_out_of_scope', block_id,
+                                      f'local page {page} exceeds actual {material["physical_pages"]} pages')
+                                valid = False
+                    if valid and material.get('verified'):
+                        actual = material.get('text') or ''
+                        if normalize_scope(text) not in normalize_scope(actual):
+                            issue('error', 'source_block_not_in_material', block_id,
+                                  'block text is not present in the actual extracted material')
+                            valid = False
+                        if valid:
+                            accounted_by_material[mid].update(pages)
+                            block_text_by_material[mid].append(text)
+            elif valid:
+                block_text_by_material[''].append(text)
+            if not valid:
+                blocks_valid = False
+        for unit in units:
+            if unit['kind'] != 'meta' and unit['pid'] not in linked_units:
+                issue('error', 'unit_source_block_missing', unit['pid'], 'unit is not reconciled to an included source block')
+                blocks_valid = False
+
+    if raw_text is not None:
+        if blocks_checked:
+            ordered_text = ''.join((row.get('text', row.get('source', row.get('raw_text', '')))
+                                    if isinstance(row, dict) else '') for row in (block_rows or []))
+            raw_structure_valid = normalize_scope(raw_text) == normalize_scope(ordered_text)
+            detail = 'raw_source_text differs from ordered included/excluded blocks'
+        else:
+            raw_structure_valid = normalize_scope(raw_text) == normalize_scope(''.join(unit['source'] for unit in units))
+            detail = 'raw_source_text differs from ordered unit sources'
+        if not raw_structure_valid:
+            issue('error', 'source_coverage_mismatch', None, detail)
+
+    raw_verified = raw_structure_valid
+    materials_verified = None
+    if materials:
+        materials_verified = True
+        actual_all = ''.join(material.get('text') or '' for material in materials)
+        if raw_text is not None and normalize_scope(raw_text) != normalize_scope(actual_all):
+            issue('error', 'raw_material_mismatch', None,
+                  'raw_source_text must be the normalized full text extracted from the declared actual materials')
+            raw_verified = False
+            materials_verified = False
+        if blocks_checked:
+            for material in materials:
+                mid = material['material_id']
+                if not material.get('verified') or normalize_scope(''.join(block_text_by_material[mid])) != normalize_scope(material.get('text') or ''):
+                    issue('error', 'blocks_material_mismatch', mid,
+                          'ordered blocks must cover the complete actual extracted text for this material')
+                    blocks_valid = False
+                    materials_verified = False
+        for material in materials:
+            mid = material['material_id']
+            if not material.get('verified'):
+                materials_verified = False
+                continue
+            physical = material.get('physical_pages')
+            assigned = [unit for unit in units if unit.get('material_id') == mid]
+            unit_pages = {page for unit in assigned for page in unit['pages']}
+            if physical is not None:
+                for page in sorted(unit_pages):
+                    if page > physical:
+                        issue('error', 'unit_page_out_of_scope', mid,
+                              f'local unit page {page} exceeds actual physical page count {physical}')
+                        materials_verified = False
+                expected = set(range(1, physical + 1))
+                if not expected.issubset(unit_pages | accounted_by_material[mid]):
+                    issue('error', 'source_scope_unverified', mid,
+                          f'not every actual local page 1..{physical} is accounted for this material')
+                    materials_verified = False
+            else:
+                if any(unit['pages'] for unit in assigned):
+                    issue('error', 'text_material_pages_forbidden', mid,
+                          'unpaginated text materials must use line/block locators and empty pages')
+                    materials_verified = False
+        if raw_verified is not True and not (blocks_checked and blocks_valid):
+            issue('error', 'source_scope_unverified', None,
+                  'actual declared materials require complete raw_source_text or valid source_blocks')
+            materials_verified = False
+        if raw_verified is not True and not blocks_checked:
+            raw_verified = False
+    elif blocks_checked:
+        # Preserve the deterministic raw/block consistency checks for synthetic cases
+        # without declared scientific materials.
+        if raw_text is None:
+            joined = ''.join(row.get('text', '') for row in blocks.values() if isinstance(row, dict))
+            if not joined:
+                blocks_valid = False
+
+    unit_pages_by_material = {mid: sorted({page for unit in units if unit.get('material_id') == mid
+                                          for page in unit['pages']}) for mid in material_by_id}
+    return {
+        'raw_source_checked': raw_verified is not None, 'raw_source_verified': raw_verified,
+        'source_blocks_checked': blocks_checked, 'source_blocks_verified': blocks_valid if blocks_checked else None,
+        'materials_verified': materials_verified,
+        'materials': [{key: value for key, value in row.items() if key != 'text'} for row in materials],
+        'unit_pages_by_material': unit_pages_by_material,
+        'source_block_pages_by_material': {key: sorted(value) for key, value in accounted_by_material.items()},
+        'declared_pdf_pages': [row.get('physical_pages') for row in materials if row.get('physical_pages') is not None],
+    }
+
+
 def main(args):
     started = time.time()
     errors, warnings, items = [], [], []
@@ -954,11 +1426,15 @@ def main(args):
     units_doc, units_load = read_json(os.path.join(args.work, 'units.json'))
     if units_load == 'missing':
         issue('error', 'units_missing', None, 'required units.json is missing')
+        if os.path.isfile(os.path.join(args.work, 'units.md')):
+            issue('error', 'units_md_adapter_required', None,
+                  'units.md is only a readable projection; rebuild units.json from the structured source instead of running MD-only')
         units_doc = {}
     elif units_load == 'invalid':
         issue('error', 'units_invalid_json', None, 'required units.json is invalid JSON')
         units_doc = {}
     units = normalize_units(units_doc, issue) if units_doc is not None else []
+    sync_units_md(args.work, units, issue)
     by_pid = {}
     for unit in units:
         by_pid.setdefault(unit['pid'], unit)
@@ -1025,6 +1501,44 @@ def main(args):
             issue('error', 'relation_review_target_span_invalid', pid if isinstance(pid, str) else None,
                   f'{label} target_span is not a real final-target substring')
             valid = False
+        occurrence = None
+        if pid_valid and isinstance(source_span, str) and source_span in by_pid[pid]['source']:
+            source = by_pid[pid]['source']
+            starts = [found.start() for found in re.finditer(re.escape(source_span), source)]
+            start_value, end_value = review.get('source_start'), review.get('source_end')
+            if start_value is not None or end_value is not None:
+                if (not isinstance(start_value, int) or isinstance(start_value, bool) or
+                        not isinstance(end_value, int) or isinstance(end_value, bool) or
+                        start_value < 0 or end_value != start_value + len(source_span) or
+                        source[start_value:end_value] != source_span):
+                    issue('error', 'relation_review_occurrence_invalid', pid,
+                          f'{label} source_start/source_end must uniquely delimit the exact source_span')
+                    valid = False
+                else:
+                    occurrence = (start_value, end_value)
+            elif review.get('source_occurrence') is not None:
+                occurrence_index = review.get('source_occurrence')
+                if (not isinstance(occurrence_index, int) or isinstance(occurrence_index, bool) or
+                        occurrence_index < 0 or occurrence_index >= len(starts)):
+                    issue('error', 'relation_review_occurrence_invalid', pid,
+                          f'{label} source_occurrence must be a valid zero-based exact-span occurrence index')
+                    valid = False
+                else:
+                    start_value = starts[occurrence_index]
+                    occurrence = (start_value, start_value + len(source_span))
+            elif len(starts) == 1:
+                occurrence = (starts[0], starts[0] + len(source_span))
+            else:
+                issue('error', 'relation_review_occurrence_ambiguous', pid,
+                      f'{label} repeated source_span needs source_start/source_end or source_occurrence')
+                valid = False
+            if relation_valid:
+                pattern = dict(RELATION_PATTERNS)[relation]
+                trigger_count = sum(1 for _ in pattern.finditer(source_span))
+                if trigger_count > 1:
+                    issue('error', 'relation_review_multiple_occurrences', pid,
+                          f'{label} one review may clear exactly one source trigger occurrence')
+                    valid = False
         if relation == 'negation' and isinstance(source_span, str) and isinstance(target_span, str):
             source_negated = any(name == 'negation' and pattern.search(source_span)
                                  for name, pattern in RELATION_PATTERNS)
@@ -1033,7 +1547,9 @@ def main(args):
                       f'{label} target_span lacks a reasonable negation for the explicit negative source_span')
                 valid = False
         if valid:
-            valid_reviews.append(review)
+            stored_review = dict(review)
+            stored_review['_occurrence_start'], stored_review['_occurrence_end'] = occurrence
+            valid_reviews.append(stored_review)
 
     for pid in sorted(set(translations) - set(by_pid)):
         issue('error', 'unknown_pid', pid, 'translation pid does not exist in units.json')
@@ -1087,8 +1603,8 @@ def main(args):
                 if not ok:
                     issue('error', 'comparison_mismatch', pid,
                           f'comparison/operator {value!r} count differs: source={expected}, target={actual}')
-            source_units = Counter(unit_norm(x) for x in UNIT.findall(source))
-            target_units = Counter(unit_norm(x) for x in UNIT.findall(unicodedata.normalize('NFKC', target)))
+            source_units = Counter(find_units(source))
+            target_units = Counter(find_units(unicodedata.normalize('NFKC', target)))
             for value in sorted(set(source_units) | set(target_units)):
                 expected, actual = source_units[value], target_units[value]
                 ok = expected == actual
@@ -1158,20 +1674,23 @@ def main(args):
                 detections = []
                 for relation, pattern in RELATION_PATTERNS:
                     for match in pattern.finditer(source):
+                        # "No. 2" / "No 2" is an enumeration label, not negation.
+                        if relation == 'negation' and match.group(0).lower() == 'no' and re.match(
+                                r'\s*(?:\.\s*)?\d+\s*(?:号|#)?', source[match.end():], re.I):
+                            continue
                         detections.append((relation, match))
                 for relation, match in detections:
                     matched = False
                     for review in valid_reviews:
                         if review['pid'] != pid or review['relation'] != relation:
                             continue
-                        review_span = review['source_span']
-                        span_starts = [found.start() for found in re.finditer(re.escape(review_span), source)]
-                        if any(start <= match.start() and match.end() <= start + len(review_span)
-                               for start in span_starts):
+                        start, end = review['_occurrence_start'], review['_occurrence_end']
+                        if start <= match.start() and match.end() <= end:
                             matched = True
                             break
                     items.append({'pid': pid, 'type': 'relation', 'relation': relation,
-                                  'source': match.group(0), 'status': 'pass' if matched else 'fail'})
+                                  'source': match.group(0), 'source_start': match.start(),
+                                  'source_end': match.end(), 'status': 'pass' if matched else 'fail'})
                     if not matched:
                         issue('error', 'relation_review_missing', pid,
                               f'{relation} trigger {match.group(0)!r} lacks a specific valid relation review')
@@ -1183,8 +1702,9 @@ def main(args):
                     retained_pattern = r'(?<![\w-])' + re.escape(term['en']).replace(r'\ ', r'\s+') + r'(?![\w-])'
                     locked_retained_spans.extend(match.span() for match in re.finditer(retained_pattern, target, re.I))
                 english_target = mask_spans(target, locked_retained_spans)
-                if len(source.split()) >= 8 and not CJK.search(target):
-                    issue('error', 'not_target_language', pid, 'Chinese target contains no CJK text')
+                if not CJK.search(target) and english_target.strip():
+                    issue('error', 'not_target_language', pid,
+                          'every translated title/abstract/heading/body/caption/table/footnote must use the target language; only locked retained names are exempt')
                 if ENGLISH_RUN.search(english_target):
                     issue('error', 'english_residual', pid, 'target retains a run of at least six English words')
                 source_words = re.findall(r'[A-Za-z]+', source)
@@ -1204,7 +1724,8 @@ def main(args):
         pairs.append({**unit, 'target': target, 'translated': bool(target.strip()),
                       'backfilled': backfilled, 'translation_notes': translation['notes'],
                       'uncertainty': translation['uncertainty'], 'back_refs': back_refs})
-        evidence.append({'pid': pid, 'page': unit['page'], 'pages': unit['pages'],
+        evidence.append({'pid': pid, 'material_id': unit.get('material_id'),
+                         'page': unit['page'], 'pages': unit['pages'],
                          'locator': unit['locator'], 'section': unit['section'],
                          'source_block_ids': unit['source_block_ids']})
 
@@ -1222,7 +1743,7 @@ def main(args):
         return round(sum(row['status'] == 'pass' for row in rows) / len(rows), 4) if rows else None
 
     coverage = round(len(covered) / len(required), 4) if required else 0.0
-    source_scope = audit_source_scope(case, units_doc, units, args.work, issue)
+    source_scope = audit_source_scope_v3(case, units_doc, units, args.work, issue)
 
     answer_raw, answer_load = read_json(os.path.join(args.work, 'answers.json'))
     extraction_raw, extraction_load = read_json(os.path.join(args.work, 'extraction.json'))
@@ -1238,11 +1759,13 @@ def main(args):
         issue('error', 'extraction_empty', None, 'extraction.json is present but contains no extraction items')
     for index, record in enumerate(answer_records):
         validate_evidence_record(record, 'answer', by_pid, issue, index)
+    audit_question_completeness(case, answer_records, issue)
     for index, record in enumerate(extraction_records):
         validate_evidence_record(record, 'extraction', by_pid, issue, index)
     contract_keys = {resolve_name(spec['name']) for spec in specs}
     task_text = str(case.get('task') or '')
-    answer_required = 'answer' in contract_keys or bool(re.search(r'\b(?:answer|question|qa)\b|回答|问答', task_text, re.I))
+    answer_required = ('answer' in contract_keys or bool(input_questions(case)) or
+                       bool(re.search(r'\b(?:answer|question|qa)\b|回答|问答', task_text, re.I)))
     extraction_required = 'extraction' in contract_keys or bool(re.search(r'\b(?:extract|extraction|knowledge)\b|提取|抽取', task_text, re.I))
     if answer_required and not answer_records:
         issue('error', 'answer_missing', None, 'task/contract requires non-empty answers with evidence')
@@ -1303,7 +1826,7 @@ def main(args):
         'case_id': case_id, 'task': case.get('task'),
         'status': status, 'case_status': content['case_status'], **content,
         'verification_items': items, 'error_log': [], 'source_scope': source_scope,
-        'materials': units_doc.get('materials', units_doc.get('material', case.get('materials', []))) if isinstance(units_doc, dict) else case.get('materials', []),
+        'materials': source_scope.get('materials', []),
         'checkpoint': checkpoint,
         'change_log': [
             {'step': 'input', 'detail': f'{len(units)} source units; {len(glossary)} locked terms'},
@@ -1433,7 +1956,7 @@ def entrypoint():
         failure = {
             'schema': 'paper-translate/result/v2', 'skill_version': SKILL_VERSION,
             'case_id': recovered_case_id, 'task': recovered_task,
-            'status': 'failed', 'case_status': 'failed',
+            'status': 'failed', 'run_status': 'failed', 'case_status': 'failed',
             'verification': {'coverage_rate': 0.0, 'required_translated': 0, 'required_total': 0,
                              'number_preservation_rate': None, 'citation_preservation_rate': None,
                              'xref_preservation_rate': None, 'term_consistency_rate': None,
@@ -1454,6 +1977,15 @@ def entrypoint():
         }
         for name in declared_fields:
             failure[name] = recovered_case_id if name == 'case_id' else recovered_task if name == 'task' else None
+        # Contract assembly is finished: status aliases can never overwrite the
+        # emergency state with null.  Exact names and all declared aliases agree.
+        for name in declared_fields:
+            key = resolve_name(name)
+            if key == 'status':
+                failure[name] = 'failed'
+            elif key == 'case_status':
+                failure[name] = 'failed'
+        failure['status'] = failure['run_status'] = failure['case_status'] = 'failed'
         try:
             atomic_dump(os.path.join(args.out, 'result.json'), failure)
             atomic_dump(os.path.join(args.out, 'checkpoint.json'), failure['checkpoint'])
